@@ -1,0 +1,761 @@
+package com.vyro.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal object PythonExecutionLock
+
+open class BotService : Service() {
+    protected open val serviceSlot: Int = 0
+    private val slotSuffix: String get() = "_${serviceSlot}"
+    private val activeKey: String get() = "service_active" + slotSuffix
+    private val runningKey: String get() = "service_running" + slotSuffix
+    private val detailKey: String get() = "bot_status_detail" + slotSuffix
+    private val accountKey: String get() = "slot_account_id" + slotSuffix
+    private val nameKey: String get() = "service_account_name" + slotSuffix
+    private val tokenKey: String get() = "slot_token" + slotSuffix
+    private val platformKey: String get() = "slot_platform" + slotSuffix
+    private val notificationId: Int get() = serviceSlot + 1
+    private var connectedNow: Boolean = false
+    private val running = AtomicBoolean(false)
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(3, TimeUnit.MINUTES)
+        .build()
+    private var token = ""
+    private var accountId = ""
+    private var platform = "telegram"
+    private var offset = 0L
+    private var rubikaOffset = ""
+    private val processedRubikaMessageIds = LinkedHashSet<String>()
+    private val channelId = "vyro_bot_$serviceSlot"
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
+        token = (intent?.getStringExtra("token") ?: BotVault.load(this).firstOrNull { it.id == accountId }?.token.orEmpty()).trim()
+        accountId = intent?.getStringExtra("account_id") ?: prefs.getString(accountKey, "").orEmpty()
+        platform = intent?.getStringExtra("platform") ?: prefs.getString(platformKey, "telegram").orEmpty()
+        rubikaOffset = prefs.getString("rubika_offset_$accountId", "").orEmpty()
+        val accountName = intent?.getStringExtra("account_name") ?: prefs.getString(nameKey, "").orEmpty()
+        startForeground(notificationId, notification("ربات ${accountName.ifBlank { serviceSlot.toString() }} در حال اجراست"))
+        if (token.isBlank() || accountId.isBlank()) {
+            connectedNow = false
+            prefs.edit().putBoolean(activeKey, false).putBoolean(runningKey, false)
+                .putString(detailKey, "اطلاعات حساب برای راه‌اندازی پیدا نشد.").apply()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        prefs.edit().putString(accountKey, accountId)
+            .putString(platformKey, platform).putString(nameKey, accountName)
+            .putBoolean(activeKey, true).putBoolean(runningKey, false)
+            .putString(detailKey, "در حال بررسی اتصال…").apply()
+        if (running.compareAndSet(false, true)) Thread { pollLoop() }.start()
+        return START_STICKY
+    }
+
+    private fun log(type: String, message: String) { LogStore.add(this, type, message, accountId) }
+
+    private fun setStatus(detail: String, connected: Boolean = connectedNow) {
+        connectedNow = connected
+        getSharedPreferences("instadl", MODE_PRIVATE).edit()
+            .putBoolean(runningKey, connected).putString(detailKey, detail).apply()
+        getSystemService(NotificationManager::class.java).notify(notificationId, notification(detail))
+    }
+
+    private fun telegramCall(method: String): JSONObject {
+        val req = Request.Builder()
+            .url("https://api.telegram.org/bot$token/$method")
+            .get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val data = JSONObject(raw)
+            if (!response.isSuccessful || !data.optBoolean("ok")) {
+                val description = data.optString("description", "Telegram HTTP ${response.code}")
+                throw IllegalStateException(description)
+            }
+            return data
+        }
+    }
+
+    private fun pollLoop() {
+        if (platform == "rubika") { pollRubikaLoop(); return }
+        var firstConnection = true
+        var lastScheduleCheck = 0L
+        while (running.get()) {
+            try {
+                if (firstConnection) {
+                    // Long polling cannot work while a webhook is configured.
+                    telegramCall("deleteWebhook")
+                    val me = telegramCall("getMe").getJSONObject("result")
+                    val botName = me.optString("username", "bot")
+                    setStatus("اتصال برقرار • @$botName", true)
+                    firstConnection = false
+                }
+                val req = Request.Builder()
+                    .url("https://api.telegram.org/bot$token/getUpdates?timeout=20&offset=$offset")
+                    .get().build()
+                client.newCall(req).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    val root = JSONObject(body)
+                    if (!response.isSuccessful || !root.optBoolean("ok")) {
+                        val description = root.optString("description", "HTTP ${response.code}")
+                        throw IllegalStateException(description)
+                    }
+                    val results = root.getJSONArray("result")
+                    for (i in 0 until results.length()) {
+                        if (!running.get()) break
+                        val update = results.getJSONObject(i)
+                        offset = update.getLong("update_id") + 1
+                        val message = update.optJSONObject("message") ?: continue
+                        val chatId = message.optJSONObject("chat")?.optLong("id") ?: continue
+                        val text = message.optString("text", message.optString("caption", ""))
+                        val sender = message.optJSONObject("from")?.optString("username", "").orEmpty()
+                        log("پیام دریافتی", "chat=$chatId${if (sender.isNotBlank()) " @$sender" else ""}: ${text.ifBlank { "[پیام غیرمتنی]" }}")
+                        // Route /start through the account's custom script to allow custom menus.
+                        val progressId = if (isInstagramUrl(text)) {
+                            try {
+                                sendTextWithId(chatId, "🔗 لینک دریافت شد.\n⏳ در حال آماده‌سازی دانلود…")
+                            } catch (progressError: Exception) {
+                                log("خطای پیام تأیید لینک", progressError.message ?: "ارسال پیام وضعیت ناموفق بود")
+                                0L
+                            }
+                        } else 0L
+                        dispatchCustomResult(chatId.toString(), text, runCustomHandler(text, chatId.toString(), false, progressId), false, progressId)
+                    }
+                }
+                // Scheduled publishing is driven by the active account's Python code.
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastScheduleCheck >= 30_000L) {
+                    lastScheduleCheck = now
+                    val scheduled = runCustomHandler("__VYRO_SCHEDULE_TICK__", "", false)
+                    if (scheduled.startsWith("POST_FILE:") || scheduled.startsWith("POST_TEXT:")) {
+                        val target = getCustomTargetChannel(false)
+                        if (target.isBlank()) {
+                            log("خطای زمان‌بندی", "کد ربات باید برای انتشار زمان‌بندی‌شده مقدار CHANNEL: برگرداند.")
+                            runCustomHandler("__VYRO_PUBLISH_FAIL__", "", false)
+                        } else {
+                            val sent = dispatchCustomResult(target, "__VYRO_SCHEDULE_TICK__", scheduled, false)
+                            runCustomHandler(if (sent) "__VYRO_PUBLISH_OK__" else "__VYRO_PUBLISH_FAIL__", target, false)
+                        }
+                    } else if (scheduled.startsWith("TEXT:")) {
+                        log("خطای زمان‌بندی", scheduled.substringAfter("TEXT:").take(300))
+                    }
+                }
+            } catch (e: Exception) {
+                val message = e.message.orEmpty()
+                log("خطای اتصال/تلگرام", message.ifBlank { e.javaClass.simpleName })
+                if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
+                    setStatus("توکن نامعتبر است؛ توکن ربات را بررسی کن.", false)
+                    getSharedPreferences("instadl", MODE_PRIVATE).edit()
+                        .putBoolean(activeKey, false).putBoolean(runningKey, false).apply()
+                    running.set(false)
+                    stopSelf()
+                    return
+                }
+                // Telegram 409 means another client is polling getUpdates with this token.
+                // Retrying in a loop cannot fix it and only creates repeated conflicts.
+                if (message.contains("Conflict", ignoreCase = true) ||
+                    message.contains("terminated by other getUpdates request", ignoreCase = true)) {
+                    val detail = "این ربات با همین توکن در جای دیگری روشن است. آن نمونه را خاموش کن و دوباره تلاش کن."
+                    log("تداخل دریافت پیام تلگرام", detail)
+                    setStatus(detail, false)
+                    getSharedPreferences("instadl", MODE_PRIVATE).edit()
+                        .putBoolean(activeKey, false).putBoolean(runningKey, false)
+                        .putString(detailKey, detail).apply()
+                    running.set(false)
+                    stopSelf()
+                    return
+                }
+                setStatus("اتصال برقرار نشد؛ در حال تلاش مجدد. ${message.take(100)}", false)
+                try { Thread.sleep(6000) } catch (_: InterruptedException) { }
+            }
+        }
+    }
+
+    private fun isInstagramUrl(value: String): Boolean {
+        val url = value.trim()
+        return url.startsWith("https://instagram.com/") ||
+            url.startsWith("http://instagram.com/") ||
+            url.startsWith("https://www.instagram.com/") ||
+            url.startsWith("http://www.instagram.com/") ||
+            url.startsWith("https://instagr.am/") ||
+            url.startsWith("http://instagr.am/")
+    }
+
+    private fun runCustomHandler(message: String, chatId: String, rubika: Boolean, progressMessageId: Long = 0L): String {
+        val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
+        val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val source = map.optString(accountId, "")
+        if (source.isBlank()) return "TEXT:برای این حساب هنوز کد اختصاصی وارد نشده است. از تنظیمات ربات، فایل Python را وارد کن."
+        return try {
+            // Every bot account gets its own private working directory.
+            // A script cannot accidentally pick up another account's temporary files.
+            val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val accountWorkDir = File(filesDir, "bot_accounts/$safeAccountFolder")
+            if (!accountWorkDir.exists() && !accountWorkDir.mkdirs()) {
+                throw IllegalStateException("ساخت پوشه اختصاصی این حساب ممکن نشد.")
+            }
+            // Chaquopy shares one interpreter between both services. Serialize script execution
+            // so per-account sys.path changes and Python imports cannot race across bot slots.
+            synchronized(PythonExecutionLock) {
+                Python.getInstance().getModule("downloader")
+                    .callAttr("run_custom_script", source, message, accountWorkDir.absolutePath, token, if (rubika) "rubika" else "telegram", chatId, progressMessageId).toString()
+            }
+        } catch (e: Exception) {
+            log("خطای Python", e.message ?: e.javaClass.simpleName)
+            "TEXT:خطا در اجرای کد اختصاصی."
+        }
+    }
+
+    private fun getCustomTargetChannel(rubika: Boolean): String {
+        val fallback = if (rubika) "@BL_MINECRAFT" else ""
+        val configured = runCustomHandler("__VYRO_GET_CHANNEL__", fallback, rubika)
+        return if (configured.startsWith("CHANNEL:")) configured.substringAfter("CHANNEL:").trim() else fallback
+    }
+
+    private fun dispatchCustomResult(chatId: String, originalText: String, result: String, rubika: Boolean, progressMessageId: Long = 0L): Boolean {
+        try {
+            when {
+                result == "SILENT:" -> return true
+                result.startsWith("POST_TEXT:") -> {
+                    val target = getCustomTargetChannel(rubika)
+                    if (target.isBlank()) throw IllegalStateException("کد ربات باید مقصد انتشار را با CHANNEL: مشخص کند.")
+                    val message = result.substringAfter("POST_TEXT:").trim()
+                    if (rubika) rubikaSendText(target, message) else sendTelegramText(target, message)
+                }
+                result.startsWith("POST_FILE:") -> {
+                    val target = getCustomTargetChannel(rubika)
+                    if (target.isBlank()) throw IllegalStateException("کد ربات باید مقصد انتشار را با CHANNEL: مشخص کند.")
+                    val payload = result.substringAfter("POST_FILE:")
+                    val path = payload.substringBefore("\nCAPTION:").trim()
+                    val caption = if (payload.contains("\nCAPTION:")) payload.substringAfter("\nCAPTION:").trim() else ""
+                    val file = File(path)
+                    if (!file.exists() || !file.isFile || file.length() > 48L * 1024 * 1024)
+                        throw IllegalStateException("فایل انتشار پیدا نشد یا بیشتر از ۴۸ مگابایت است.")
+                    if (rubika) rubikaSendMedia(target, file, caption) else sendTelegramMedia(target, file, caption)
+                }
+                result.startsWith("FILE:") -> {
+                    val file = File(result.substringAfter("FILE:").trim())
+                    if (!file.exists() || !file.isFile || file.length() > 48L * 1024 * 1024)
+                        throw IllegalStateException("فایل خروجی پیدا نشد یا حجم آن بیش از حد مجاز است.")
+                    if (rubika) rubikaSendMedia(chatId, file) else {
+                        sendTelegramMedia(chatId, file)
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ دانلود و ارسال ویدئو کامل شد.")
+                    }
+                }
+                result.startsWith("KEYBOARD:") -> {
+                    val spec = JSONObject(result.substringAfter("KEYBOARD:"))
+                    val message = spec.optString("text", "لطفاً یکی از گزینه‌ها را انتخاب کن.")
+                    val rows = spec.optJSONArray("buttons") ?: throw IllegalArgumentException("ساختار دکمه‌ها نامعتبر است.")
+                    if (rows.length() == 0 || rows.length() > 10) throw IllegalArgumentException("تعداد ردیف‌ها باید بین ۱ تا ۱۰ باشد.")
+                    if (rubika) {
+                        val keypadRows = org.json.JSONArray()
+                        var buttonCount = 0
+                        for (i in 0 until rows.length()) {
+                            val row = rows.optJSONArray(i) ?: throw IllegalArgumentException("هر ردیف باید آرایه‌ای از متن دکمه‌ها باشد.")
+                            if (row.length() == 0 || row.length() > 8) throw IllegalArgumentException("هر ردیف باید ۱ تا ۸ دکمه داشته باشد.")
+                            val buttons = org.json.JSONArray()
+                            for (j in 0 until row.length()) {
+                                val label = row.optString(j).trim()
+                                if (label.isBlank() || label.length > 64) throw IllegalArgumentException("متن دکمه نامعتبر است.")
+                                buttonCount++
+                                buttons.put(JSONObject().put("id", "vyro_${i}_${j}").put("type", "Simple").put("button_text", label))
+                            }
+                            keypadRows.put(JSONObject().put("buttons", buttons))
+                        }
+                        if (buttonCount > 40) throw IllegalArgumentException("حداکثر ۴۰ دکمه مجاز است.")
+                        val keypad = JSONObject().put("rows", keypadRows).put("resize_keyboard", true).put("one_time_keyboard", false)
+                        rubikaCall("sendMessage", JSONObject().put("chat_id", chatId).put("text", message)
+                            .put("chat_keypad_type", "New").put("chat_keypad", keypad))
+                    } else {
+                        val keyboardRows = org.json.JSONArray()
+                        for (i in 0 until rows.length()) {
+                            val row = rows.optJSONArray(i) ?: throw IllegalArgumentException("هر ردیف باید آرایه‌ای از متن دکمه‌ها باشد.")
+                            if (row.length() == 0 || row.length() > 8) throw IllegalArgumentException("هر ردیف باید ۱ تا ۸ دکمه داشته باشد.")
+                            val buttons = org.json.JSONArray()
+                            for (j in 0 until row.length()) {
+                                val label = row.optString(j).trim()
+                                if (label.isBlank() || label.length > 64) throw IllegalArgumentException("متن دکمه نامعتبر است.")
+                                buttons.put(label)
+                            }
+                            keyboardRows.put(buttons)
+                        }
+                        val markup = JSONObject().put("keyboard", keyboardRows).put("resize_keyboard", true).put("is_persistent", true)
+                        val payload = JSONObject().put("chat_id", chatId.toLong()).put("text", message).put("reply_markup", markup)
+                        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendMessage")
+                            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+                        client.newCall(req).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            val json = JSONObject(raw)
+                            if (!response.isSuccessful || !json.optBoolean("ok")) throw IllegalStateException(json.optString("description", "ارسال کیبورد تلگرام ناموفق بود"))
+                        }
+                    }
+                    log("کیبورد ارسال شد", "platform=" + (if (rubika) "rubika" else "telegram") + " chat=" + chatId)
+                }
+                result == "KEYBOARD_REMOVE:" -> {
+                    if (rubika) {
+                        rubikaCall("sendMessage", JSONObject().put("chat_id", chatId).put("text", "کیبورد بسته شد.")
+                            .put("chat_keypad_type", "Remove"))
+                    } else {
+                        val payload = JSONObject().put("chat_id", chatId.toLong()).put("text", "کیبورد بسته شد.")
+                            .put("reply_markup", JSONObject().put("remove_keyboard", true))
+                        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendMessage")
+                            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+                        client.newCall(req).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            val json = JSONObject(raw)
+                            if (!response.isSuccessful || !json.optBoolean("ok")) throw IllegalStateException(json.optString("description", "حذف کیبورد ناموفق بود"))
+                        }
+                    }
+                }
+                result.startsWith("TEXT:") -> {
+                    val message = result.substringAfter("TEXT:")
+                    if (rubika) rubikaSendText(chatId, message, originalText.trim() in setOf("/start", "/help")) else {
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, message)
+                        else sendText(chatId.toLong(), message)
+                    }
+                }
+                result.isNotBlank() -> {
+                    if (rubika) rubikaSendText(chatId, result) else {
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, result)
+                        else sendText(chatId.toLong(), result)
+                    }
+                }
+                else -> {
+                    val fallback = if (originalText.trim().startsWith("/start")) "سلام! پیام یا لینک را بفرست."
+                        else "برای دریافت راهنما /start را بفرست."
+                    if (rubika) rubikaSendText(chatId, fallback) else sendText(chatId.toLong(), fallback)
+                }
+            }
+            return true
+        } catch (e: Exception) {
+            log("خطای اجرای پاسخ", e.message ?: e.javaClass.simpleName)
+            if (rubika) rubikaSendText(chatId, "ارسال پاسخ یا فایل ناموفق بود: " + (e.message ?: "خطا"))
+            else if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "❌ دانلود یا ارسال ناموفق بود: " + (e.message ?: "خطای نامشخص").take(250))
+            else sendText(chatId.toLong(), "ارسال پاسخ یا فایل ناموفق بود.")
+            return false
+        }
+    }
+
+    private fun sendTelegramMedia(chatId: String, file: File, caption: String = "") {
+        val ext = file.extension.lowercase()
+        val kind = when (ext) {
+            "jpg", "jpeg", "png", "webp" -> "photo"
+            "mp4", "m4v", "mov" -> "video"
+            else -> "document"
+        }
+        val endpoint = when (kind) { "photo" -> "sendPhoto"; "video" -> "sendVideo"; else -> "sendDocument" }
+        val mime = when (kind) {
+            "photo" -> "image/*".toMediaType()
+            "video" -> "video/*".toMediaType()
+            else -> "application/octet-stream".toMediaType()
+        }
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId)
+            .addFormDataPart("caption", caption.take(1024))
+            .addFormDataPart(kind, file.name, file.asRequestBody(mime)).build()
+        val req = Request.Builder().url("https://api.telegram.org/bot$token/$endpoint").post(body).build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = JSONObject(raw)
+            if (!response.isSuccessful || !json.optBoolean("ok"))
+                throw IllegalStateException(json.optString("description", "ارسال رسانه ناموفق بود"))
+        }
+        log("رسانه ارسال‌شده", "فایل برای chat=$chatId ارسال شد: " + file.name)
+    }
+
+    private fun sendTelegramText(chatId: String, text: String) {
+        val payload = JSONObject().put("chat_id", chatId).put("text", text)
+        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendMessage")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = JSONObject(raw)
+            if (!response.isSuccessful || !json.optBoolean("ok"))
+                throw IllegalStateException(json.optString("description", "انتشار پیام در تلگرام ناموفق بود"))
+        }
+        log("پاسخ ارسال‌شده", "تلگرام channel=$chatId: ${text.take(180)}")
+    }
+
+    private fun sendTelegramVideo(chatId: Long, file: File) {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId.toString())
+            .addFormDataPart("supports_streaming", "true")
+            .addFormDataPart("video", file.name, file.asRequestBody("video/mp4".toMediaType()))
+            .build()
+        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendVideo").post(body).build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = JSONObject(raw)
+            if (!response.isSuccessful || !json.optBoolean("ok")) {
+                throw IllegalStateException(json.optString("description", "ارسال ویدئو به تلگرام ناموفق بود"))
+            }
+        }
+        log("دانلود موفق", "فایل خروجی برای chat=$chatId ارسال شد: " + file.name)
+    }
+
+    private fun rubikaCall(method: String, payload: JSONObject = JSONObject()): JSONObject {
+        val cleanToken = token.trim()
+        if (cleanToken.isBlank()) throw IllegalStateException("توکن روبیکا خالی است.")
+        if (cleanToken.any { it.isWhitespace() }) throw IllegalStateException("توکن روبیکا دارای فاصله یا خط جدید است؛ مقدار توکن را دوباره بررسی کن.")
+        val request = Request.Builder()
+            .url("https://botapi.rubika.ir/v3/" + cleanToken + "/" + method)
+            .header("Accept", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("روبیکا HTTP ${response.code}: " + raw.take(500))
+            }
+            val root = try {
+                JSONObject(raw)
+            } catch (e: Exception) {
+                throw IllegalStateException("پاسخ روبیکا JSON معتبر نیست (HTTP ${response.code}): " + raw.take(500), e)
+            }
+            val status = root.optString("status", "")
+            if (!status.equals("OK", ignoreCase = true)) {
+                val detail = root.optString("status_det").ifBlank { root.optString("message") }
+                throw IllegalStateException("روبیکا status=${status.ifBlank { "نامشخص" }}؛ ${detail.ifBlank { raw.take(500) }}")
+            }
+            return root
+        }
+    }
+
+    private fun rubikaSendText(chatId: String, text: String, pin: Boolean = false) {
+        val response = rubikaCall("sendMessage", JSONObject().put("chat_id", chatId).put("text", text))
+        log("پاسخ ارسال‌شده", "روبیکا chat=" + chatId + ": " + text.take(180))
+        if (pin) {
+            val data = response.optJSONObject("data") ?: JSONObject()
+            val messageId = data.optString("message_id", response.optString("message_id", ""))
+            if (messageId.isNotBlank()) {
+                try {
+                    rubikaCall("pinChatMessage", JSONObject()
+                        .put("chat_id", chatId)
+                        .put("message_id", messageId)
+                        .put("disable_notification", true))
+                    log("راهنما سنجاق شد", "روبیکا chat=$chatId")
+                } catch (e: Exception) {
+                    log("سنجاق راهنما ناموفق بود", e.message ?: e.javaClass.simpleName)
+                }
+            } else {
+                log("سنجاق راهنما ناموفق بود", "شناسه پیام از پاسخ روبیکا دریافت نشد")
+            }
+        }
+    }
+
+    private fun rubikaSendMedia(chatId: String, file: File, caption: String = "") {
+        val ext = file.extension.lowercase()
+        val type = when (ext) {
+            "jpg", "jpeg", "png", "webp" -> "Image"
+            "mp4", "m4v", "mov" -> "Video"
+            else -> "File"
+        }
+        val mime = when (type) {
+            "Image" -> "image/*".toMediaType()
+            "Video" -> "video/*".toMediaType()
+            else -> "application/octet-stream".toMediaType()
+        }
+        val data = rubikaCall("requestSendFile", JSONObject().put("type", type)).optJSONObject("data")
+            ?: throw IllegalStateException("پاسخ بارگذاری روبیکا ناقص است")
+        val uploadUrl = data.optString("upload_url")
+        if (uploadUrl.isBlank()) throw IllegalStateException("آدرس بارگذاری رسانه دریافت نشد")
+        val uploadBody = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime)).build()
+        val uploadRequest = Request.Builder().url(uploadUrl).post(uploadBody).build()
+        val fileId = client.newCall(uploadRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("بارگذاری رسانه در روبیکا ناموفق بود (HTTP ${response.code}): " + raw.take(300))
+            val uploadJson = try { JSONObject(raw) } catch (e: Exception) {
+                throw IllegalStateException("پاسخ بارگذاری روبیکا معتبر نیست: " + raw.take(300), e)
+            }
+            if (!uploadJson.optString("status", "OK").equals("OK", ignoreCase = true)) {
+                throw IllegalStateException("خطای بارگذاری روبیکا: " +
+                    uploadJson.optString("status_det", uploadJson.optString("message", raw.take(300))))
+            }
+            uploadJson.optJSONObject("data")?.optString("file_id").orEmpty()
+        }
+        if (fileId.isBlank()) throw IllegalStateException("شناسه فایل از روبیکا دریافت نشد")
+        rubikaCall("sendFile", JSONObject().put("chat_id", chatId).put("file_id", fileId)
+            .put("type", type).put("text", caption))
+        log("رسانه روبیکا ارسال شد", "chat=$chatId • $type • " + file.name)
+    }
+
+    private fun rubikaSendVideo(chatId: String, file: File) {
+        val data = rubikaCall("requestSendFile", JSONObject().put("type", "Video")).optJSONObject("data")
+            ?: throw IllegalStateException("پاسخ بارگذاری روبیکا ناقص است")
+        val uploadUrl = data.optString("upload_url")
+        if (uploadUrl.isBlank()) throw IllegalStateException("آدرس بارگذاری ویدئو دریافت نشد")
+        val uploadBody = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody("video/mp4".toMediaType()))
+            .build()
+        val uploadRequest = Request.Builder().url(uploadUrl).post(uploadBody).build()
+        val fileId = client.newCall(uploadRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("بارگذاری ویدئو در روبیکا ناموفق بود (HTTP ${response.code}): " + raw.take(300))
+            val uploadJson = try { JSONObject(raw) } catch (e: Exception) {
+                throw IllegalStateException("پاسخ بارگذاری ویدئو معتبر نیست: " + raw.take(300), e)
+            }
+            if (!uploadJson.optString("status", "OK").equals("OK", ignoreCase = true)) {
+                throw IllegalStateException("خطای بارگذاری ویدئو: " +
+                    uploadJson.optString("status_det", uploadJson.optString("message", raw.take(300))))
+            }
+            uploadJson.optJSONObject("data")?.optString("file_id").orEmpty()
+        }
+        if (fileId.isBlank()) throw IllegalStateException("شناسه فایل از روبیکا دریافت نشد")
+        rubikaCall("sendFile", JSONObject().put("chat_id", chatId).put("file_id", fileId)
+            .put("type", "Video").put("text", "ویدئوی اینستاگرام • حداکثر کیفیت 720p"))
+        log("دانلود موفق", "ویدئوی 720p روبیکا chat=" + chatId + ": " + file.name)
+    }
+
+
+    private fun pollRubikaLoop() {
+        var firstConnection = true
+        var lastScheduleCheck = 0L
+        var tooRequestsBackoffMs = 0L
+        var lastTooRequestsLogAt = 0L
+        while (running.get()) {
+            try {
+                if (firstConnection) {
+                    val me = rubikaCall("getMe").optJSONObject("data") ?: JSONObject()
+                    val botName = me.optString("username", me.optString("bot_id", "ربات روبیکا"))
+                    setStatus("اتصال روبیکا برقرار • " + botName, true)
+
+                    // On startup, advance past messages that arrived while the bot was off.
+                    // Drain full pages so an older backlog is not handled after the bot starts.
+                    var skippedPages = 0
+                    var startupNext = rubikaOffset
+                    while (running.get() && skippedPages < 10) {
+                        val startupPayload = JSONObject().put("limit", 100)
+                        if (startupNext.isNotBlank()) startupPayload.put("offset_id", startupNext)
+                        val startupRoot = rubikaCall("getUpdates", startupPayload)
+                        val startupData = startupRoot.optJSONObject("data") ?: JSONObject()
+                        val startupUpdates = startupData.optJSONArray("updates")
+                            ?: startupRoot.optJSONArray("updates") ?: org.json.JSONArray()
+                        val nextStartup = startupData.optString(
+                            "next_offset_id", startupRoot.optString("next_offset_id", "")
+                        )
+                        if (nextStartup.isBlank() || nextStartup == startupNext) break
+                        startupNext = nextStartup
+                        skippedPages++
+                        if (startupUpdates.length() < 100) break
+                    }
+                    if (startupNext.isNotBlank()) {
+                        rubikaOffset = startupNext
+                        getSharedPreferences("instadl", MODE_PRIVATE).edit()
+                            .putString("rubika_offset_$accountId", rubikaOffset).apply()
+                    }
+                    if (skippedPages > 0) {
+                        log("پیام‌های قدیمی نادیده گرفته شدند", "تعداد صفحه‌های بررسی‌شده: $skippedPages")
+                    }
+                    firstConnection = false
+                }
+                val payload = JSONObject().put("limit", 20)
+                if (rubikaOffset.isNotBlank()) payload.put("offset_id", rubikaOffset)
+                val root = rubikaCall("getUpdates", payload)
+                val data = root.optJSONObject("data") ?: JSONObject()
+                val updates = data.optJSONArray("updates") ?: root.optJSONArray("updates") ?: org.json.JSONArray()
+                val next = data.optString("next_offset_id", root.optString("next_offset_id", ""))
+                val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
+                val persisted = LinkedHashSet(prefs.getStringSet("rubika_seen_$accountId", emptySet()) ?: emptySet())
+                for (i in 0 until updates.length()) {
+                    if (!running.get()) break
+                    val update = updates.optJSONObject(i) ?: continue
+                    val message = update.optJSONObject("new_message") ?: continue
+                    val chatId = message.optString("chat_id", update.optString("chat_id", ""))
+                    if (chatId.isBlank()) continue
+                    val text = message.optString("text", "").trim()
+                    // Media-only updates are currently unsupported; skip them explicitly.
+                    if (text.isBlank()) continue
+                    val rawId = message.optString("message_id",
+                        update.optString("update_id", update.toString()))
+                    val messageId = chatId + ":" + rawId
+                    if (messageId in persisted || messageId in processedRubikaMessageIds) continue
+                    log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text)
+                    try {
+                        val result = runCustomHandler(text, chatId, true)
+                        val sent = dispatchCustomResult(chatId, text, result, true)
+                        if (!sent) throw IllegalStateException("ارسال پاسخ پیام ناموفق بود؛ پیام برای تلاش دوباره نگه داشته شد.")
+                        if (result.startsWith("POST_FILE:") || result.startsWith("POST_TEXT:")) {
+                            runCustomHandler("__VYRO_PUBLISH_OK__", chatId, true)
+                        }
+                        // Mark a message as processed only after its handler and reply complete.
+                        persisted.add(messageId)
+                        while (persisted.size > 500) persisted.remove(persisted.first())
+                        prefs.edit().putStringSet("rubika_seen_$accountId", LinkedHashSet(persisted)).apply()
+                        processedRubikaMessageIds.add(messageId)
+                        if (processedRubikaMessageIds.size > 500) {
+                            val oldest = processedRubikaMessageIds.firstOrNull()
+                            if (oldest != null) processedRubikaMessageIds.remove(oldest)
+                        }
+                    } catch (handlerError: Exception) {
+                        log("خطای پردازش پیام روبیکا", handlerError.message ?: handlerError.javaClass.simpleName)
+                        throw IllegalStateException("پردازش پیام روبیکا کامل نشد: " +
+                            (handlerError.message ?: handlerError.javaClass.simpleName), handlerError)
+                    }
+                }
+                // Advance the polling cursor only after every supported message in this batch
+                // has been handled. Failed messages remain eligible for retry.
+                if (next.isNotBlank() && next != rubikaOffset) {
+                    rubikaOffset = next
+                    prefs.edit().putString("rubika_offset_$accountId", rubikaOffset).apply()
+                }
+                // Poll once per second: responsive without aggressive API traffic.
+                tooRequestsBackoffMs = 0L
+                Thread.sleep(1000)
+
+                // Scheduler runs less often; incoming messages always get priority.
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastScheduleCheck >= 30_000L) {
+                    lastScheduleCheck = now
+                    val scheduled = runCustomHandler("__VYRO_SCHEDULE_TICK__", "", true)
+                    if (scheduled.isNotBlank() && scheduled != "SILENT:") {
+                        val targetChannel = getCustomTargetChannel(true)
+                        val sent = if (targetChannel.isBlank()) {
+                            log("خطای زمان‌بندی", "کد ربات مقصد انتشار را مشخص نکرده است.")
+                            false
+                        } else dispatchCustomResult(targetChannel, "__VYRO_SCHEDULE_TICK__", scheduled, true)
+                        runCustomHandler(if (sent) "__VYRO_PUBLISH_OK__" else "__VYRO_PUBLISH_FAIL__", targetChannel, true)
+                    }
+                }
+            } catch (e: Exception) {
+                val detail = e.message ?: e.javaClass.simpleName
+                val isRateLimited = detail.contains("TOO_REQUESTS", ignoreCase = true) ||
+                    detail.contains("too many requests", ignoreCase = true) ||
+                    detail.contains("rate limit", ignoreCase = true)
+                if (isRateLimited) {
+                    // Exponential backoff: 15s, 30s, 60s, then at most 120s.
+                    tooRequestsBackoffMs = if (tooRequestsBackoffMs == 0L) 15_000L
+                        else (tooRequestsBackoffMs * 2).coerceAtMost(120_000L)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastTooRequestsLogAt >= 60_000L) {
+                        log("محدودیت درخواست روبیکا", "روبیکا درخواست‌های زیاد را محدود کرده است؛ تلاش بعدی پس از ${tooRequestsBackoffMs / 1000} ثانیه.")
+                        lastTooRequestsLogAt = now
+                    }
+                    setStatus("محدودیت درخواست روبیکا؛ مکث ${tooRequestsBackoffMs / 1000} ثانیه‌ای", false)
+                    try { Thread.sleep(tooRequestsBackoffMs) } catch (_: InterruptedException) { }
+                } else {
+                    log("خطای اتصال/روبیکا", detail)
+                    setStatus("اتصال روبیکا برقرار نشد؛ تلاش مجدد. " + detail.take(80), false)
+                    try { Thread.sleep(6000) } catch (_: InterruptedException) { }
+                }
+            }
+        }
+    }
+
+    private fun customMessage(key: String, fallback: String): String {
+        return try {
+            val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
+            val scripts = try {
+                JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}")
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            val source = scripts.optString(accountId, "")
+            Python.getInstance().getModule("downloader")
+                .callAttr("get_custom_message", source, key, fallback).toString()
+        } catch (e: Exception) {
+            log("خطای پیام پیش‌فرض", e.message ?: e.javaClass.simpleName)
+            fallback
+        }
+    }
+
+
+    private fun sendTextWithId(chatId: Long, text: String): Long {
+        val json = JSONObject().put("chat_id", chatId).put("text", text)
+        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendMessage")
+            .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            val data = JSONObject(body)
+            if (!response.isSuccessful || !data.optBoolean("ok")) {
+                throw IllegalStateException(data.optString("description", "ارسال پیام وضعیت ناموفق بود"))
+            }
+            log("وضعیت دانلود", "chat=$chatId: $text")
+            return data.getJSONObject("result").getLong("message_id")
+        }
+    }
+
+    private fun editTelegramMessage(chatId: Long, messageId: Long, text: String) {
+        try {
+            val json = JSONObject().put("chat_id", chatId).put("message_id", messageId).put("text", text.take(3900))
+            val req = Request.Builder().url("https://api.telegram.org/bot$token/editMessageText")
+                .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(req).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful || !JSONObject(body).optBoolean("ok")) {
+                    log("خطای بروزرسانی وضعیت", JSONObject(body).optString("description", "ویرایش پیام ناموفق بود"))
+                }
+            }
+        } catch (e: Exception) {
+            log("خطای بروزرسانی وضعیت", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun sendText(chatId: Long, text: String, html: Boolean = false) {
+        val json = JSONObject().put("chat_id", chatId).put("text", text)
+        if (html) json.put("parse_mode", "HTML")
+        val req = Request.Builder().url("https://api.telegram.org/bot$token/sendMessage")
+            .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful || !JSONObject(body).optBoolean("ok")) {
+                val errorText = JSONObject(body).optString("description", "ارسال پیام به تلگرام ناموفق بود.")
+                log("خطای ارسال", errorText)
+                throw IllegalStateException(errorText)
+            }
+            log("پاسخ ارسال‌شده", "chat=$chatId: ${text.take(180)}")
+        }
+    }
+
+    private fun notification(message: String): Notification =
+        NotificationCompat.Builder(this, channelId).setContentTitle("VYRO • ربات ${serviceSlot + 1}")
+            .setContentText(message).setSmallIcon(android.android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setOngoing(true).build()
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(channelId, "وضعیت ربات", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        // Cancel any outstanding long-poll request before Android recreates this service.
+        running.set(false)
+        client.dispatcher.cancelAll()
+        connectedNow = false
+        getSharedPreferences("instadl", MODE_PRIVATE).edit()
+            .putBoolean(activeKey, false).putBoolean(runningKey, false)
+            .putString(detailKey, "سرویس متوقف است.").apply()
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+}

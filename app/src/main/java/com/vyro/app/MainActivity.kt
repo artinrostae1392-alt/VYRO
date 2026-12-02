@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,6 +155,7 @@ private fun VyroApp() {
     var english by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedTemplate by remember { mutableStateOf("") }
+    var selectedPlatform by remember { mutableStateOf("telegram") }
 
     val background = if (darkMode) Night else Color(0xFFF4F6FC)
     val foreground = if (darkMode) Color(0xFFF7F8FF) else Color(0xFF172033)
@@ -188,9 +191,11 @@ private fun VyroApp() {
                         selectedTemplate, onTemplates = { selectedTab = 1 },
                         onLibraries = { selectedTab = 2 })
                     1 -> TemplatesScreen(padding, english, foreground, muted, card,
-                        selectedTemplate, onSelect = { selectedTemplate = it })
+                        selectedTemplate, selectedPlatform,
+                        onPlatform = { selectedPlatform = it }, onSelect = { selectedTemplate = it })
                     2 -> LibrariesScreen(padding, english, foreground, muted, card)
-                    3 -> BotsScreen(padding, english, foreground, muted, card)
+                    3 -> BotsScreen(padding, english, foreground, muted, card, selectedPlatform,
+                        onPlatform = { selectedPlatform = it })
                     else -> SettingsScreen(padding, darkMode, english, foreground, muted, card,
                         onDark = { darkMode = it }, onLanguage = { english = !english })
                 }
@@ -290,7 +295,8 @@ private fun HomeScreen(
 @Composable
 private fun TemplatesScreen(
     padding: PaddingValues, english: Boolean, foreground: Color, muted: Color, card: Color,
-    selectedTemplate: String, onSelect: (String) -> Unit
+    selectedTemplate: String, selectedPlatform: String,
+    onPlatform: (String) -> Unit, onSelect: (String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = templates.filter {
@@ -300,9 +306,10 @@ private fun TemplatesScreen(
         contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             ScreenHeading(if (english) "Ready-made templates" else "قالب‌های آماده",
-                if (english) "Choose a starting point for your Telegram bot."
-                else "برای شروع ساخت ربات تلگرام، یک قالب انتخاب کن.", foreground, muted)
+                if (english) "Choose a starting point for your bot."
+                else "برای تلگرام یا روبیکا یک قالب انتخاب کن.", foreground, muted)
         }
+        item { PlatformPicker(selectedPlatform, english, foreground, card, onPlatform) }
         item {
             OutlinedTextField(value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -312,7 +319,8 @@ private fun TemplatesScreen(
         }
         items(filtered, key = { it.id }) { template ->
             TemplateCard(template, english, foreground, muted, card,
-                selectedTemplate == template.id, onSelect = { onSelect(template.id) })
+                selectedTemplate == template.id, selectedPlatform = selectedPlatform,
+                onSelect = { onSelect(template.id) })
         }
         item {
             Text(if (english)
@@ -326,7 +334,7 @@ private fun TemplatesScreen(
 @Composable
 private fun TemplateCard(
     template: BotTemplate, english: Boolean, foreground: Color, muted: Color, card: Color,
-    selected: Boolean, onSelect: () -> Unit
+    selected: Boolean, selectedPlatform: String, onSelect: () -> Unit
 ) {
     Card(shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = card)) {
         Column(Modifier.padding(15.dp)) {
@@ -339,7 +347,7 @@ private fun TemplateCard(
                 Column(Modifier.weight(1f)) {
                     Text(if (english) template.titleEn else template.titleFa,
                         color = foreground, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(if (english) "Telegram bot template" else "قالب ربات تلگرام",
+                    Text(if (english) "${platformLabel(selectedPlatform)} bot template" else "قالب ربات ${platformLabel(selectedPlatform)}",
                         color = muted, fontSize = 10.sp)
                 }
                 if (selected) Icon(Icons.Filled.CheckCircle, null, tint = Cyan)
@@ -435,8 +443,39 @@ private fun LibrariesScreen(
 }
 
 @Composable
+private fun PlatformPicker(
+    selected: String, english: Boolean, foreground: Color, card: Color,
+    onSelect: (String) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(card).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("telegram" to "Telegram", "rubika" to "Rubika").forEach { (id, label) ->
+            val active = selected == id
+            Surface(
+                modifier = Modifier.weight(1f).clickable { onSelect(id) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (active) Violet else Color.Transparent
+            ) {
+                Text(
+                    text = if (english) label else if (id == "telegram") "تلگرام" else "روبیکا",
+                    color = if (active) Color.White else foreground,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+private fun platformLabel(id: String): String =
+    if (id == "rubika") "Rubika" else "Telegram"
+
+@Composable
 private fun BotsScreen(
-    padding: PaddingValues, english: Boolean, foreground: Color, muted: Color, card: Color
+    padding: PaddingValues, english: Boolean, foreground: Color, muted: Color, card: Color,
+    selectedPlatform: String, onPlatform: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(padding).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -446,11 +485,13 @@ private fun BotsScreen(
             Icon(Icons.Filled.SmartToy, null, tint = Color.White, modifier = Modifier.size(37.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Text(if (english) "Your bots" else "ربات‌های تو",
+        PlatformPicker(selectedPlatform, english, foreground, card, onPlatform)
+        Spacer(Modifier.height(18.dp))
+        Text(if (english) "Your ${platformLabel(selectedPlatform)} bots" else "ربات‌های ${platformLabel(selectedPlatform)} تو",
             color = foreground, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text(if (english) "No bot connected yet. Choose a template first; bot token connection is coming next."
-            else "هنوز رباتی متصل نشده. ابتدا یک قالب انتخاب کن؛ اتصال توکن ربات در مرحله بعد اضافه می‌شود.",
+        Text(if (english) "No ${platformLabel(selectedPlatform)} bot connected yet. Secure token setup and API testing are not implemented yet."
+            else "هنوز ربات ${platformLabel(selectedPlatform)} متصل نشده؛ فرم امن توکن و آزمایش اتصال API هنوز پیاده‌سازی نشده است.",
             color = muted, fontSize = 13.sp, style = TextStyle(textDirection = TextDirection.ContentOrRtl))
     }
 }

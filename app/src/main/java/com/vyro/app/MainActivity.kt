@@ -1688,18 +1688,25 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(10), dp(12), dp(10), dp(12))
             val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(9); layoutParams = lp
             setOnClickListener {
-                val templates = arrayOf("Minecraft Auto Poster")
+                val templates = arrayOf(
+                    "پاسخ‌گوی منویی • تلگرام و روبیکا",
+                    "انتشار زمان‌بندی‌شده • تلگرام و روبیکا",
+                    "Minecraft Auto Poster • مودهای Java"
+                )
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("انتخاب قالب برای «${account.name}»")
                     .setItems(templates) { _, which ->
-                        if (which == 0) {
-                            try {
-                                val templateCode = assets.open("minecraft_auto_poster.py").bufferedReader().use { it.readText() }
-                                code.setText(templateCode)
-                                Toast.makeText(this@MainActivity, "قالب داخل ویرایشگر قرار گرفت؛ برای اعمال، ذخیره را بزن.", Toast.LENGTH_LONG).show()
-                            } catch (e: Exception) {
-                                Toast.makeText(this@MainActivity, "بارگذاری قالب ناموفق بود: ${e.message}", Toast.LENGTH_LONG).show()
-                            }
+                        val assetName = when (which) {
+                            0 -> "custom_reply_keyboard.py"
+                            1 -> "scheduled_publisher.py"
+                            else -> "minecraft_auto_poster.py"
+                        }
+                        try {
+                            val templateCode = assets.open(assetName).bufferedReader().use { it.readText() }
+                            code.setText(templateCode)
+                            Toast.makeText(this@MainActivity, "قالب در ویرایشگر قرار گرفت؛ تنظیمات نمونه را بررسی و سپس ذخیره کن.", Toast.LENGTH_LONG).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(this@MainActivity, "بارگذاری قالب ناموفق بود: ${e.message}", Toast.LENGTH_LONG).show()
                         }
                     }.show().also { styleDarkDialog(it) }
             }

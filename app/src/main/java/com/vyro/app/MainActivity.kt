@@ -451,7 +451,7 @@ private fun BotsScreen(
         Spacer(Modifier.height(8.dp))
         Text(if (english) "No bot connected yet. Choose a template first; bot token connection is coming next."
             else "هنوز رباتی متصل نشده. ابتدا یک قالب انتخاب کن؛ اتصال توکن ربات در مرحله بعد اضافه می‌شود.",
-            color = muted, fontSize = 13.sp, textDirection = TextDirection.ContentOrRtl)
+            color = muted, fontSize = 13.sp, style = TextStyle(textDirection = TextDirection.ContentOrRtl))
     }
 }
 

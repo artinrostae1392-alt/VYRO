@@ -1,0 +1,26 @@
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorAccent">#7166FF</item>
+        <item name="android:colorAccent">#8B7CFF</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:statusBarColor">#090D1B</item>
+        <item name="android:navigationBarColor">#0A0F1F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#0A0F1F</item>
+        <item name="android:colorBackground">#131A2E</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#FFFFFF</item>
+        <item name="colorControlNormal">#94A2BE</item>
+        <item name="colorControlActivated">#8B7CFF</item>
+        <item name="colorControlHighlight">#338B7CFF</item>
+        <item name="alertDialogTheme">@style/AppAlertDialog</item>
+    </style>
+    <style name="AppAlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:colorBackground">#17223B</item>
+        <item name="android:windowBackground">#17223B</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#FFFFFF</item>
+        <item name="colorAccent">#A99BFF</item>
+        <item name="android:colorAccent">#A99BFF</item>
+    </style>
+</resources>

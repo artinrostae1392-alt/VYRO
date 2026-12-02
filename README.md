@@ -1,35 +1,32 @@
 # VYRO
 
-VYRO is a native Android bot-management app for Telegram and Rubika.
+VYRO is a native Android workspace for connecting Telegram and Rubika bots.
 
-## Implemented foundation
+## Version 1.3.0
 
-- Kotlin + Jetpack Compose + Material 3 interface
-- Persian-first UI, English toggle, light/dark themes
-- Separate Telegram and Rubika platform selection
-- Ready-made template catalogue; a selected template is attached to a bot profile
-- Local bot profiles with tokens encrypted using an AES-GCM key held by Android Keystore
-- Telegram Bot API token validation via `getMe`
-- Rubika Bot API token validation via `getMe`
-- Test text message sending to a supplied chat ID for either platform
-- Add/remove bot profiles and retain them across app restarts
-- Developer library catalogue with official source links
+- Simplified four-tab interface: Home, Code, Files, Settings
+- Custom VYRO launcher icon
+- Home screen contains bot creation, saved bot list, and enabled/disabled state controls
+- Telegram and Rubika bot connection with separate platform selection
+- Bot tokens encrypted with AES-GCM using a key held by Android Keystore
+- Local code editor with separate saved drafts for Telegram and Rubika
+- Files screen lists files in VYRO's app-specific Downloads folder and can download a direct HTTP/HTTPS file URL
+- Persian-first interface, English toggle, light/dark themes
 
-## Platform API references
+## Important implementation limits
+
+- The Home switch currently saves the bot's enabled/disabled state in VYRO. It does **not** start a live update polling process or automatically answer incoming messages yet.
+- The Code screen saves source text locally. It does **not** compile or execute user code yet.
+- The Files screen lists downloads saved by VYRO in its app-specific Downloads directory. It does not yet extract media from chat messages or automatically save files received by a bot.
+- The old sample-template catalogue was removed because those items were not functioning bot implementations. No fake ready-made bot capabilities are advertised.
+- VYRO can currently validate bot tokens and send test messages using the API clients already present in the project.
+- Reliable 24/7 bot execution requires a server/backend; Android background execution is restricted by the operating system.
+
+## API references
 
 - Telegram Bot API: https://core.telegram.org/bots/api
 - Rubika Bot API: https://rubika.ir/botapi
 - Rubika client documentation: https://docs.parsrubika.ir/en/bot/index.php
-
-Telegram and Rubika use different API request and response formats. VYRO uses separate request handling for each platform.
-
-## Current limitations
-
-- The template catalogue is currently a set of starter profiles. The templates do not yet install or run custom update handlers.
-- VYRO can validate tokens and send test text messages. Continuous incoming-update processing, command builder, media workflows, scheduling, and server deployment are future work.
-- Android may restrict or stop background execution. Reliable 24/7 automation should run on a backend/server.
-- The library section opens official sources; it does not dynamically install dependencies into an already-built APK.
-- Bot tokens are encrypted on-device. Anyone with access to an unlocked device and app may still operate the saved bots; remove bots and revoke their tokens if the device is lost.
 
 ## Build
 
@@ -39,4 +36,4 @@ Requires JDK 17 and Gradle 8.9.
 gradle :app:assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.

@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Moon
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -313,7 +313,7 @@ private fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(card).padding(17.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Moon, contentDescription = null, tint = Violet)
+            Icon(Icons.Filled.DarkMode, contentDescription = null, tint = Violet)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (english) "Dark appearance" else "حالت شب",

@@ -1712,7 +1712,7 @@ class MainActivity : AppCompatActivity() {
                 val templates = arrayOf(
                     "پاسخ‌گوی منویی • تلگرام و روبیکا",
                     "انتشار زمان‌بندی‌شده • تلگرام و روبیکا",
-                    "Minecraft Auto Poster • مودهای Java"
+                    "Minecraft Auto Poster • مودهای Java (تلگرام/روبیکا)"
                 )
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("انتخاب قالب برای «${account.name}»")

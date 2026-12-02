@@ -727,7 +727,7 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun darkOptionAdapter(options: Array<String>): android.widget.ArrayAdapter<String> {
-        return object : android.widget.ArrayAdapter<String>(this, android.android.R.layout.simple_list_item_1, options) {
+        return object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, options) {
             override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
                 val row = (convertView as? TextView) ?: TextView(this@MainActivity)
                 row.text = getItem(position).orEmpty()

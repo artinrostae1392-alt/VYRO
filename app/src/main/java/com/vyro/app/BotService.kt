@@ -736,7 +736,7 @@ open class BotService : Service() {
 
     private fun notification(message: String): Notification =
         NotificationCompat.Builder(this, channelId).setContentTitle("VYRO • ربات ${serviceSlot + 1}")
-            .setContentText(message).setSmallIcon(android.android.R.drawable.stat_sys_download_done)
+            .setContentText(message)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setOngoing(true).build()
 

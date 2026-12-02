@@ -58,8 +58,8 @@ open class BotService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
-        token = (intent?.getStringExtra("token") ?: BotVault.load(this).firstOrNull { it.id == accountId }?.token.orEmpty()).trim()
         accountId = intent?.getStringExtra("account_id") ?: prefs.getString(accountKey, "").orEmpty()
+        token = (intent?.getStringExtra("token") ?: BotVault.load(this).firstOrNull { it.id == accountId }?.token.orEmpty()).trim()
         platform = intent?.getStringExtra("platform") ?: prefs.getString(platformKey, "telegram").orEmpty()
         rubikaOffset = prefs.getString("rubika_offset_$accountId", "").orEmpty()
         val accountName = intent?.getStringExtra("account_name") ?: prefs.getString(nameKey, "").orEmpty()

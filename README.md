@@ -2,6 +2,8 @@
 
 VYRO is an Android Telegram/Rubika bot manager rebuilt around the working bot engine from the earlier InstaDL-Manager project.
 
+Build target: Android debug APK (GitHub Actions).
+
 ## Restored capabilities
 
 - Multiple Telegram and Rubika bot accounts

@@ -82,9 +82,27 @@ class MainActivity : AppCompatActivity() {
                     val root = JSONObject(backup)
                     require(root.optString("format") == "VYRO_BACKUP_V1") { "فایل پشتیبان VYRO معتبر نیست." }
                     val data = root.getJSONObject("preferences")
-                    // Validate the account list before touching current settings.
-                    // Credentials are encrypted by Android Keystore and are intentionally not exported.
-                    // A restored backup keeps scripts/settings; bots must be reconnected on this device.
+                    // Import legacy credentials only into the encrypted Android Keystore vault.
+                    val restoredAccounts = mutableListOf<BotAccount>()
+                    val accountJson = data.optString("bot_accounts", "")
+                    if (accountJson.isNotBlank()) {
+                        val array = JSONArray(accountJson)
+                        for (i in 0 until array.length()) {
+                            val item = array.getJSONObject(i)
+                            val id = item.optString("id")
+                            val token = item.optString("token")
+                            val platform = item.optString("platform", "telegram")
+                            require(id.isNotBlank() && token.isNotBlank() && platform in listOf("telegram", "rubika")) {
+                                "اطلاعات یکی از ربات‌های پشتیبان ناقص است."
+                            }
+                            restoredAccounts.add(BotAccount(id, item.optString("name", "ربات من"), token, platform))
+                        }
+                    } else {
+                        val legacyToken = data.optString("token", "")
+                        if (legacyToken.isNotBlank()) {
+                            restoredAccounts.add(BotAccount(UUID.randomUUID().toString(), "ربات من", legacyToken, "telegram"))
+                        }
+                    }
                     // Stop any running bot before replacing account credentials/state.
                     stopService(Intent(this, BotService::class.java))
                     stopService(Intent(this, BotServiceSecondary::class.java))
@@ -92,6 +110,8 @@ class MainActivity : AppCompatActivity() {
                     val keys = data.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
+                        // Never copy legacy plaintext tokens into SharedPreferences.
+                        if (key in setOf("bot_accounts", "token", "slot_token_0", "slot_token_1")) continue
                         when (val value = data.get(key)) {
                             is String -> editor.putString(key, value)
                             is Boolean -> editor.putBoolean(key, value)
@@ -109,6 +129,7 @@ class MainActivity : AppCompatActivity() {
                         .remove("service_account_name")
                         .putString("bot_status_detail", "پشتیبان بازیابی شد؛ برای اجرای ربات آن را دوباره روشن کن.")
                     editor.apply()
+                    if (restoredAccounts.isNotEmpty()) saveAccounts(restoredAccounts)
                     selectedId = prefs.getString("selected_account", "").orEmpty()
                     refreshAccount()
                     Toast.makeText(this, "✅ پشتیبان بازیابی شد. برای اعمال وضعیت ربات، برنامه را یک‌بار بازبینی کن.", Toast.LENGTH_LONG).show()

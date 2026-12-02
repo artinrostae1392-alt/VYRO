@@ -59,10 +59,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,9 +76,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
 private val Violet = Color(0xFF7867F7)
 private val Cyan = Color(0xFF42D8D0)
@@ -194,7 +200,7 @@ private fun VyroApp() {
                         selectedTemplate, selectedPlatform,
                         onPlatform = { selectedPlatform = it }, onSelect = { selectedTemplate = it })
                     2 -> LibrariesScreen(padding, english, foreground, muted, card)
-                    3 -> BotsScreen(padding, english, foreground, muted, card, selectedPlatform,
+                    3 -> BotsScreen(padding, english, foreground, muted, card, selectedPlatform, selectedTemplate,
                         onPlatform = { selectedPlatform = it })
                     else -> SettingsScreen(padding, darkMode, english, foreground, muted, card,
                         onDark = { darkMode = it }, onLanguage = { english = !english })
@@ -475,24 +481,180 @@ private fun platformLabel(id: String): String =
 @Composable
 private fun BotsScreen(
     padding: PaddingValues, english: Boolean, foreground: Color, muted: Color, card: Color,
-    selectedPlatform: String, onPlatform: (String) -> Unit
+    selectedPlatform: String, selectedTemplate: String, onPlatform: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(78.dp).clip(RoundedCornerShape(25.dp))
-            .background(Brush.linearGradient(listOf(Violet, Cyan))),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.SmartToy, null, tint = Color.White, modifier = Modifier.size(37.dp))
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bots by remember { mutableStateOf(emptyList<SavedBot>()) }
+    var botName by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var chatId by remember { mutableStateOf("") }
+    var testMessage by remember { mutableStateOf(if (english) "VYRO test message" else "پیام آزمایشی VYRO") }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(padding),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            ScreenHeading(
+                if (english) "Bot manager" else "مدیریت ربات‌ها",
+                if (english) "Connect and manage Telegram and Rubika bots."
+                else "ربات‌های تلگرام و روبیکا را متصل و مدیریت کن.",
+                foreground, muted
+            )
         }
-        Spacer(Modifier.height(20.dp))
-        PlatformPicker(selectedPlatform, english, foreground, card, onPlatform)
-        Spacer(Modifier.height(18.dp))
-        Text(if (english) "Your ${platformLabel(selectedPlatform)} bots" else "ربات‌های ${platformLabel(selectedPlatform)} تو",
-            color = foreground, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(if (english) "No ${platformLabel(selectedPlatform)} bot connected yet. Secure token setup and API testing are not implemented yet."
-            else "هنوز ربات ${platformLabel(selectedPlatform)} متصل نشده؛ فرم امن توکن و آزمایش اتصال API هنوز پیاده‌سازی نشده است.",
-            color = muted, fontSize = 13.sp, style = TextStyle(textDirection = TextDirection.ContentOrRtl))
+        item { PlatformPicker(selectedPlatform, english, foreground, card, onPlatform) }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(if (english) "Connect a bot" else "اتصال ربات جدید",
+                        color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = botName, onValueChange = { botName = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(if (english) "Display name" else "نام دلخواه ربات") }
+                    )
+                    OutlinedTextField(
+                        value = token, onValueChange = { token = it.trim() },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(if (english) "Bot token" else "توکن ربات") },
+                        supportingText = { Text(if (english) "Token is encrypted on this device." else "توکن روی همین دستگاه رمزگذاری می‌شود.") }
+                    )
+                    Button(
+                        onClick = {
+                            if (token.isBlank()) {
+                                status = if (english) "Enter a bot token first." else "ابتدا توکن ربات را وارد کن."
+                            } else {
+                                busy = true
+                                status = if (english) "Checking token…" else "در حال بررسی توکن…"
+                                val candidate = token
+                                val platform = selectedPlatform
+                                val customName = botName
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { BotApi.verify(platform, candidate) }
+                                    }
+                                    result.onSuccess { identity ->
+                                        val saved = SavedBot(
+                                            id = UUID.randomUUID().toString(),
+                                            platform = platform,
+                                            name = customName.ifBlank { identity.displayName },
+                                            username = identity.username,
+                                            token = candidate,
+                                            templateId = selectedTemplate
+                                        )
+                                        val updated = bots.filterNot {
+                                            it.platform == platform && it.token == candidate
+                                        } + saved
+                                        withContext(Dispatchers.IO) { BotVault.save(context, updated) }
+                                        bots = updated
+                                        token = ""
+                                        botName = ""
+                                        status = if (english) "Bot connected and saved securely."
+                                            else "ربات تأیید شد و به‌صورت رمزگذاری‌شده ذخیره شد."
+                                    }.onFailure { error ->
+                                        status = error.message ?: if (english) "Connection failed." else "اتصال ناموفق بود."
+                                    }
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(13.dp)
+                    ) {
+                        Text(if (busy) if (english) "Please wait…" else "کمی صبر کن…"
+                            else if (english) "Verify & connect" else "بررسی و اتصال")
+                    }
+                    if (status.isNotBlank()) {
+                        Text(status, color = if (status.contains("ذخیره شد") || status.contains("saved securely") || status.contains("sent")) Cyan else muted,
+                            fontSize = 12.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+        }
+        item {
+            Text(if (english) "Connected ${platformLabel(selectedPlatform)} bots"
+                else "ربات‌های ${platformLabel(selectedPlatform)}",
+                color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        val visibleBots = bots.filter { it.platform == selectedPlatform }
+        if (visibleBots.isEmpty()) {
+            item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+                    Text(if (english) "No connected bots on this platform yet."
+                        else "هنوز رباتی برای این پلتفرم متصل نکرده‌ای.",
+                        color = muted, modifier = Modifier.padding(16.dp), fontSize = 12.sp)
+                }
+            }
+        }
+        items(visibleBots, key = { it.id }) { bot ->
+            Card(shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(bot.name, color = foreground, fontWeight = FontWeight.Bold)
+                            Text(if (bot.username.isNotBlank()) "@${bot.username}" else platformLabel(bot.platform),
+                                color = muted, fontSize = 11.sp)
+                            Text(if (bot.templateId.isBlank()) (if (english) "No template selected" else "بدون قالب")
+                                else templates.firstOrNull { it.id == bot.templateId }?.let {
+                                    if (english) it.titleEn else it.titleFa
+                                } ?: bot.templateId, color = Violet, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = {
+                            val updated = bots.filterNot { it.id == bot.id }
+                            bots = updated
+                            scope.launch { withContext(Dispatchers.IO) { BotVault.save(context, updated) } }
+                        }) { Text(if (english) "Remove" else "حذف", color = Color(0xFFE36B78)) }
+                    }
+                    OutlinedTextField(
+                        value = chatId, onValueChange = { chatId = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(if (english) "Destination chat ID" else "شناسه چت مقصد") }
+                    )
+                    OutlinedTextField(
+                        value = testMessage, onValueChange = { testMessage = it },
+                        modifier = Modifier.fillMaxWidth(), minLines = 2,
+                        label = { Text(if (english) "Message" else "متن پیام") }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            busy = true
+                            status = if (english) "Sending…" else "در حال ارسال…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { BotApi.sendText(bot.platform, bot.token, chatId.trim(), testMessage) }
+                                }
+                                status = result.fold(
+                                    { if (english) "Test message sent." else it },
+                                    { it.message ?: if (english) "Send failed." else "ارسال ناموفق بود." }
+                                )
+                                busy = false
+                            }
+                        },
+                        enabled = !busy && chatId.isNotBlank() && testMessage.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (english) "Send test message" else "ارسال پیام آزمایشی")
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                if (english) "VYRO currently verifies bot tokens and sends test messages. It does not yet run custom update handlers continuously. Always-on automation needs a server; Android may stop background work."
+                else "در این نسخه، ویرو توکن را بررسی می‌کند و پیام آزمایشی می‌فرستد؛ هنوز پردازش دائمی پیام‌های ورودی و اجرای ۲۴ ساعته قالب‌ها پیاده‌سازی نشده است. برای فعالیت همیشگی به سرور نیاز داری.",
+                color = muted, fontSize = 11.sp, lineHeight = 17.sp
+            )
+        }
     }
 }
 
@@ -556,7 +718,7 @@ private fun ScreenHeading(title: String, subtitle: String, foreground: Color, mu
         Text(title, color = foreground, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(5.dp))
         Text(subtitle, color = muted, fontSize = 12.sp, lineHeight = 18.sp,
-            textDirection = TextDirection.ContentOrRtl)
+            style = TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrRtl))
     }
 }
 

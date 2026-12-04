@@ -52,9 +52,8 @@ open class BotService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        synchronized(PythonExecutionLock) {
-            if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-        }
+        // Keep service creation fast: Android requires foreground promotion
+        // shortly after startForegroundService(). Python starts on the worker thread.
         createChannel()
     }
 
@@ -106,6 +105,19 @@ open class BotService : Service() {
     }
 
     private fun pollLoop() {
+        try {
+            synchronized(PythonExecutionLock) {
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+            }
+        } catch (e: Exception) {
+            log("خطای راه‌اندازی Python", e.message ?: e.javaClass.simpleName)
+            setStatus("راه‌اندازی Python ناموفق بود؛ برنامه را دوباره اجرا کن.", false)
+            getSharedPreferences("instadl", MODE_PRIVATE).edit()
+                .putBoolean(activeKey, false).putBoolean(runningKey, false).apply()
+            running.set(false)
+            stopSelf()
+            return
+        }
         if (platform == "rubika") { pollRubikaLoop(); return }
         var firstConnection = true
         var lastScheduleCheck = 0L

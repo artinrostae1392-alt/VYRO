@@ -1,4 +1,4 @@
-# VYRO 2.1.1
+# VYRO 2.2.0
 
 VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
@@ -7,10 +7,10 @@ Build target: Android debug APK (GitHub Actions).
 ## Integrated capabilities
 
 - Telegram and Rubika bot accounts with Android Keystore AES-GCM token storage
-- Real foreground services for bot polling, with two independent execution slots
+- Real foreground services for bot polling, currently limited to two bots running simultaneously
 - Start/stop controls and live connection status in the VYRO home screen
 - Per-account Python scripts; the bot service invokes each account's own handler
-- Starter templates for automatic replies/keyboards, scheduled publishing, and Minecraft Java Modrinth posting
+- Per-bot starter templates for Instagram public-link downloading, Persian/English text-to-speech voice messages, automatic replies/keyboards, scheduled publishing, and Minecraft Java Modrinth posting
 - Per-account Python package installation for supported universal pure-Python wheels
 - Python import/dependency scanning from the code editor
 - Activity logs and per-account counters for received messages, replies, downloads, and errors
@@ -22,6 +22,7 @@ Build target: Android debug APK (GitHub Actions).
 - Bot services run on the phone. Android power management, network loss, and foreground-service time limits can interrupt them; this is not guaranteed 24/7 hosting.
 - Custom Python scripts execute locally inside the app. Only run code from sources you trust.
 - The package installer supports universal pure-Python wheels; packages requiring native extensions may not install.
+- Instagram downloading works only for public links that yt-dlp can access; it does not bypass private accounts, login walls, or platform restrictions. Voice generation uses an internet TTS service and requires network access.
 - Credentials are not exported in backups. Reconnect bots after restoring on another device.
 - Minecraft automation currently targets Java mods from Modrinth. Bedrock discovery and video publishing are not included.
 - This is an arm64 Android build.

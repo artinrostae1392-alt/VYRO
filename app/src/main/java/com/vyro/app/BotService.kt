@@ -52,7 +52,9 @@ open class BotService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+        synchronized(PythonExecutionLock) {
+            if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+        }
         createChannel()
     }
 

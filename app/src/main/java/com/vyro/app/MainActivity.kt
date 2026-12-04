@@ -215,6 +215,12 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
         }
         items(bots, key = { it.id }) { bot ->
+            val activeSlot = (0..1).firstOrNull {
+                servicePrefs.getString("slot_account_id_$it", "") == bot.id &&
+                    servicePrefs.getBoolean("service_active_$it", false)
+            }
+            val isRunning = activeSlot != null && servicePrefs.getBoolean("service_running_$activeSlot", false)
+            val revisionForRecomposition = serviceRevision
             Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,11 +232,6 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             Text("${if (bot.platform == "telegram") "Telegram" else "Rubika"} · ${if (bot.username.isNotBlank()) "@${bot.username}" else "Bot"}",
                                 color = muted, fontSize = 11.sp)
                         }
-                        val activeSlot = (0..1).firstOrNull {
-                            servicePrefs.getString("slot_account_id_$it", "") == bot.id &&
-                                servicePrefs.getBoolean("service_active_$it", false)
-                        }
-                        val isRunning = activeSlot != null && servicePrefs.getBoolean("service_running_$activeSlot", false)
                         Button(onClick = {
                             if (activeSlot != null) {
                                 val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
@@ -270,8 +271,10 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                         Icon(Icons.Filled.PowerSettingsNew, null, tint = if (activeSlot != null) Teal else muted,
                             modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (en) when { isRunning -> "Connected and polling"; activeSlot != null -> "Starting…"; else -> "Stopped" }
-                            else when { isRunning -> "متصل و در حال دریافت پیام"; activeSlot != null -> "در حال اتصال…"; else -> "خاموش" },
+                        Text(if (revisionForRecomposition >= 0) {
+                            if (en) when { isRunning -> "Connected and polling"; activeSlot != null -> "Starting…"; else -> "Stopped" }
+                            else when { isRunning -> "متصل و در حال دریافت پیام"; activeSlot != null -> "در حال اتصال…"; else -> "خاموش" }
+                        } else "",
                             color = muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                         TextButton(onClick = { persist(bots.filterNot { it.id == bot.id }) }) {
                             Icon(Icons.Filled.Delete, null, tint = Color(0xFFE36B78), modifier = Modifier.size(16.dp))

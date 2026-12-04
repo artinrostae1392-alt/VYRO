@@ -65,6 +65,115 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Loads encrypted accounts and performs a one-time migration from VYRO 1.x
+ * plaintext preferences. Credentials are removed from preferences only after
+ * the encrypted vault write succeeds.
+ */
+private fun loadBotsWithMigration(context: Context): List<SavedBot> {
+    val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
+    val secure = runCatching { loadBotsWithMigration(context) }.getOrDefault(emptyList())
+    if (secure.isNotEmpty()) {
+        migrateLegacyBotCode(context, secure)
+        return secure
+    }
+
+    val migrated = mutableListOf<SavedBot>()
+    val rawAccounts = prefs.getString("bot_accounts", "[]").orEmpty()
+    runCatching {
+        val array = org.json.JSONArray(rawAccounts)
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val token = item.optString("token").trim()
+            val platform = item.optString("platform", "telegram")
+            if (token.isBlank() || platform !in setOf("telegram", "rubika")) continue
+            migrated.add(
+                SavedBot(
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    platform = platform,
+                    name = item.optString("name").ifBlank { "ربات من" },
+                    username = item.optString("username"),
+                    token = token,
+                    templateId = item.optString("templateId"),
+                    enabled = item.optBoolean("enabled", true)
+                )
+            )
+        }
+    }
+
+    if (migrated.isEmpty()) {
+        val oldToken = prefs.getString("token", "").orEmpty().trim()
+        if (oldToken.isNotBlank()) {
+            val oldPlatform = prefs.getString("active_platform", "telegram").orEmpty()
+            migrated.add(
+                SavedBot(
+                    id = UUID.randomUUID().toString(),
+                    platform = if (oldPlatform in setOf("telegram", "rubika")) oldPlatform else "telegram",
+                    name = prefs.getString("service_account_name", "ربات من").orEmpty().ifBlank { "ربات من" },
+                    username = "",
+                    token = oldToken,
+                    templateId = "",
+                    enabled = true
+                )
+            )
+        }
+    }
+
+    if (migrated.isNotEmpty()) {
+        val saved = runCatching { BotVault.save(context, migrated); true }.getOrDefault(false)
+        if (saved) {
+            val selected = prefs.getString("selected_account", "").orEmpty()
+                .takeIf { id -> migrated.any { it.id == id } } ?: migrated.first().id
+            prefs.edit()
+                .putString("selected_account", selected)
+                .remove("bot_accounts")
+                .remove("token")
+                .remove("slot_token_0")
+                .remove("slot_token_1")
+                .apply()
+        }
+    }
+    migrateLegacyBotCode(context, migrated)
+    return migrated
+}
+
+private fun migrateLegacyBotCode(context: Context, bots: List<SavedBot>) {
+    if (bots.isEmpty()) return
+    val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
+    val codes = runCatching {
+        org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}")
+    }.getOrElse { org.json.JSONObject() }
+    val legacyCode = prefs.getString("custom_bot_code", "").orEmpty()
+    val oldEditor = context.getSharedPreferences("vyro_editor", Context.MODE_PRIVATE)
+    val migratedPlatforms = mutableSetOf<String>()
+    var usedLegacyCode = false
+    var changed = false
+
+    for (bot in bots) {
+        if (codes.has(bot.id)) continue
+        val platformDraft = if (migratedPlatforms.add(bot.platform)) {
+            oldEditor.getString("code_${bot.platform}", "").orEmpty()
+        } else ""
+        val source = platformDraft.ifBlank {
+            if (!usedLegacyCode && legacyCode.isNotBlank()) {
+                usedLegacyCode = true
+                legacyCode
+            } else ""
+        }
+        if (source.isNotBlank()) {
+            codes.put(bot.id, source)
+            changed = true
+        }
+    }
+
+    if (changed || (legacyCode.isNotBlank() && usedLegacyCode)) {
+        val editor = prefs.edit()
+        if (changed) editor.putString("account_custom_codes", codes.toString())
+        if (usedLegacyCode) editor.remove("custom_bot_code")
+        editor.apply()
+    }
+}
+
 @Composable
 private fun VyroApp() {
     var dark by remember { mutableStateOf(true) }
@@ -115,7 +224,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var serviceRevision by remember { mutableIntStateOf(0) }
     val servicePrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
     LaunchedEffect(Unit) {
-        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+        bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         while (true) { delay(1200); serviceRevision++ }
     }
 
@@ -329,7 +438,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var dependencyReport by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+        bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(selectedId, bots) {
@@ -485,7 +594,7 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
     val directory = remember { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         ?: File(context.filesDir, "downloads") }
     LaunchedEffect(Unit) {
-        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+        bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
     }
     val accountDirectory = remember(selectedId) {
@@ -581,7 +690,7 @@ private fun LogsScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var selectedId by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+        bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
     }
     val logs = remember(selectedId, refresh) { LogStore.read(context, selectedId) }

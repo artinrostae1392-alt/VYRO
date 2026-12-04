@@ -34,3 +34,6 @@ Requires JDK 17, Android SDK 35, Gradle 8.9, and the Android NDK required by Cha
 ```bash
 gradle :app:assembleDebug
 ```
+
+
+UI version label and starter-template selector are aligned with 2.2.0.

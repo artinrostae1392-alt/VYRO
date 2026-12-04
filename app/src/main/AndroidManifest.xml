@@ -7,8 +7,8 @@
     <application
         android:theme="@style/AppTheme"
         android:label="VYRO"
-        android:icon="@drawable/vyro_launcher"
-        android:roundIcon="@drawable/vyro_launcher"
+        android:icon="@drawable/vyro_icon"
+        android:roundIcon="@drawable/vyro_icon"
         android:allowBackup="false"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">

@@ -466,14 +466,41 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
     var fileName by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("") }
+    var bots by remember { mutableStateOf(emptyList<SavedBot>()) }
+    var selectedId by remember { mutableStateOf("") }
     val directory = remember { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         ?: File(context.filesDir, "downloads") }
-    val files = remember(refresh) { directory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty() }
+    LaunchedEffect(Unit) {
+        bots = withContext(Dispatchers.IO) { BotVault.load(context) }
+        if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
+    }
+    val accountDirectory = remember(selectedId) {
+        val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        File(context.filesDir, "bot_accounts/$safeId")
+    }
+    val files = remember(refresh, selectedId) {
+        val downloads = directory.listFiles()?.filter { it.isFile }.orEmpty()
+        val accountFiles = if (selectedId.isBlank()) emptyList() else accountDirectory.walkTopDown()
+            .filter { it.isFile }.toList()
+        (downloads + accountFiles).distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
+    }
 
     Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Text(if (en) "Downloaded files" else "فایل‌های دانلودشده", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (en) "Files saved by VYRO appear here." else "فایل‌هایی که VYRO در پوشه دانلودهای خودش ذخیره کند، اینجا نمایش داده می‌شوند.",
+        Text(if (en) "Downloaded files and files created by each bot are listed here."
+            else "فایل‌های دانلودشده و فایل‌هایی که هر ربات ساخته است، اینجا نمایش داده می‌شوند.",
             color = muted, fontSize = 12.sp)
+        if (bots.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                bots.forEach { bot ->
+                    OutlinedButton(onClick = { selectedId = bot.id; refresh++ },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
+                        Text(bot.name.take(12), fontSize = 10.sp,
+                            color = if (selectedId == bot.id) Purple else fg)
+                    }
+                }
+            }
+        }
         OutlinedTextField(value = url, onValueChange = { url = it.trim() }, modifier = Modifier.fillMaxWidth(),
             singleLine = true, label = { Text(if (en) "Direct file URL" else "لینک مستقیم فایل") })
         OutlinedTextField(value = fileName, onValueChange = { fileName = it }, modifier = Modifier.fillMaxWidth(),

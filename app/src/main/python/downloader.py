@@ -19,6 +19,34 @@ def _activate_account_packages(package_dir):
     return path
 
 
+def _purge_foreign_account_modules(package_dir):
+    """Drop cached modules loaded from another bot's private package directory."""
+    current = Path(package_dir).resolve()
+    accounts_root = current.parent.parent
+    for module_name, module in list(sys.modules.items()):
+        spec = getattr(module, "__spec__", None)
+        paths = []
+        origin = getattr(spec, "origin", None) if spec else None
+        if not origin:
+            origin = getattr(module, "__file__", None)
+        if origin and origin not in ("built-in", "frozen"):
+            paths.append(origin)
+        if spec:
+            paths.extend(list(spec.submodule_search_locations or []))
+        foreign = False
+        for location in paths:
+            try:
+                resolved = Path(location).resolve()
+                if accounts_root == resolved or accounts_root in resolved.parents:
+                    if current != resolved and current not in resolved.parents:
+                        foreign = True
+                        break
+            except Exception:
+                continue
+        if foreign:
+            sys.modules.pop(module_name, None)
+
+
 def _account_has_distribution(package_name, target):
     """Check the selected bot and shared runtime, never another bot's private packages."""
     import importlib.metadata
@@ -166,6 +194,7 @@ def run_custom_script(source, message_text, output_dir, bot_token="", platform="
     package_dir = os.path.join(output_dir, "python_packages")
     os.makedirs(package_dir, exist_ok=True)
     _activate_account_packages(package_dir)
+    _purge_foreign_account_modules(package_dir)
     namespace = {
         "__builtins__": __builtins__,
         "DOWNLOAD_DIR": output_dir,

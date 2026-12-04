@@ -480,18 +480,48 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 }
             }
             Text(if (en) "Load a working starter template" else "بارگذاری قالب آماده", color = fg, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("custom_reply_keyboard.py" to (if (en) "Auto reply" else "پاسخ خودکار"),
-                    "scheduled_publisher.py" to (if (en) "Scheduler" else "زمان‌بندی"),
-                    "minecraft_auto_poster.py" to (if (en) "Minecraft" else "ماینکرفت")).forEach { (file, label) ->
-                    OutlinedButton(onClick = {
-                        runCatching {
-                            source = context.assets.open(file).bufferedReader().use { it.readText() }
-                            saved = false
-                            status = if (en) "Template loaded. Review it before saving." else "قالب بارگذاری شد؛ قبل از ذخیره بررسی‌اش کن."
-                        }.onFailure { status = it.message ?: "قالب پیدا نشد." }
-                    }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
-                        Text(label, fontSize = 10.sp)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = card),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (en) "BOT TEMPLATES" else "قالب‌های آماده ربات",
+                        color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(if (en) "Templates are loaded only into the selected bot."
+                        else "قالب فقط برای ربات انتخاب‌شده بارگذاری می‌شود؛ ربات‌های دیگر تغییر نمی‌کنند.",
+                        color = muted, fontSize = 10.sp)
+                    val templateRows = listOf(
+                        listOf(
+                            "custom_reply_keyboard.py" to (if (en) "Auto reply" else "پاسخ خودکار"),
+                            "scheduled_publisher.py" to (if (en) "Scheduler" else "زمان‌بندی"),
+                            "minecraft_auto_poster.py" to (if (en) "Minecraft" else "ماینکرفت")
+                        ),
+                        listOf(
+                            "instagram_downloader.py" to (if (en) "Instagram downloader" else "دانلودر اینستاگرام"),
+                            "voice_maker.py" to (if (en) "Voice maker" else "ویس‌ساز")
+                        )
+                    )
+                    templateRows.forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { (file, label) ->
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            source = context.assets.open(file).bufferedReader().use { it.readText() }
+                                            saved = false
+                                            status = if (en) "Loaded for ${bots.firstOrNull { it.id == selectedId }?.name ?: "selected bot"}. Save to activate."
+                                                else "قالب برای ربات انتخاب‌شده بارگذاری شد؛ برای فعال‌شدن ذخیره‌اش کن."
+                                        }.onFailure { status = it.message ?: "قالب پیدا نشد." }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(label, fontSize = 10.sp, maxLines = 2, lineHeight = 12.sp)
+                                }
+                            }
+                            if (row.size == 2) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }

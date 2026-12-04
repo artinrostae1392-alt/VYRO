@@ -425,8 +425,8 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
-                                if (!Python.isStarted()) Python.start(AndroidPlatform(context))
                                 synchronized(PythonExecutionLock) {
+                                    if (!Python.isStarted()) Python.start(AndroidPlatform(context))
                                     Python.getInstance().getModule("downloader")
                                         .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
                                 }

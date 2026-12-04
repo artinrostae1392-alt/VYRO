@@ -283,7 +283,21 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             else when { isRunning -> "متصل و در حال دریافت پیام"; activeSlot != null -> "در حال اتصال…"; else -> "خاموش" }
                         } else "",
                             color = muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { persist(bots.filterNot { it.id == bot.id }) }) {
+                        TextButton(onClick = {
+                            if (activeSlot != null) {
+                                val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
+                                    else Intent(context, BotServiceSecondary::class.java)
+                                context.stopService(serviceIntent)
+                                servicePrefs.edit().putBoolean("service_active_$activeSlot", false)
+                                    .putBoolean("service_running_$activeSlot", false).apply()
+                            }
+                            val codeMap = runCatching {
+                                org.json.JSONObject(servicePrefs.getString("account_custom_codes", "{}") ?: "{}")
+                            }.getOrElse { org.json.JSONObject() }
+                            codeMap.remove(bot.id)
+                            servicePrefs.edit().putString("account_custom_codes", codeMap.toString()).apply()
+                            persist(bots.filterNot { it.id == bot.id })
+                        }) {
                             Icon(Icons.Filled.Delete, null, tint = Color(0xFFE36B78), modifier = Modifier.size(16.dp))
                             Text(if (en) "Remove" else "حذف", color = Color(0xFFE36B78))
                         }

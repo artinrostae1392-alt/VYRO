@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
  */
 private fun loadBotsWithMigration(context: Context): List<SavedBot> {
     val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
-    val secure = runCatching { loadBotsWithMigration(context) }.getOrDefault(emptyList())
+    val secure = runCatching { BotVault.load(context) }.getOrDefault(emptyList())
     if (secure.isNotEmpty()) {
         migrateLegacyBotCode(context, secure)
         return secure

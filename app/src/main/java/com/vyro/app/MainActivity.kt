@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.core.content.ContextCompat
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -302,6 +304,11 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var source by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var packageName by remember { mutableStateOf("") }
+    var packageStatus by remember { mutableStateOf("") }
+    var packageBusy by remember { mutableStateOf(false) }
+    var dependencyReport by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { BotVault.load(context) }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
@@ -371,6 +378,70 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 Text(if (saved) (if (en) "Saved" else "ذخیره شد") else if (en) "Save bot code" else "ذخیره کد ربات")
             }
             if (status.isNotBlank()) Text(status, color = muted, fontSize = 11.sp)
+            Text(if (en) "Python libraries" else "مدیریت کتابخانه‌های Python",
+                color = fg, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = packageName, onValueChange = { packageName = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(if (en) "Package name (e.g. requests)" else "نام کتابخانه (مثلاً requests)") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    if (selectedId.isBlank() || !packageName.matches(Regex("[A-Za-z0-9_.-]{1,80}"))) {
+                        packageStatus = if (en) "Enter a valid package name." else "نام کتابخانه معتبر نیست."
+                    } else {
+                        packageBusy = true
+                        packageStatus = if (en) "Installing from PyPI…" else "در حال دریافت از PyPI…"
+                        val chosenPackage = packageName.trim()
+                        val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                    synchronized(PythonExecutionLock) {
+                                        Python.getInstance().getModule("downloader")
+                                            .callAttr("install_package", chosenPackage, installDir.absolutePath).toString()
+                                    }
+                                }.getOrElse { "نصب ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
+                            }
+                            packageStatus = result
+                            packageBusy = false
+                        }
+                    }
+                }, enabled = !packageBusy, modifier = Modifier.weight(1f)) {
+                    Text(if (packageBusy) (if (en) "Installing…" else "در حال نصب…")
+                        else if (en) "Install" else "نصب")
+                }
+                OutlinedButton(onClick = {
+                    if (selectedId.isBlank()) return@OutlinedButton
+                    val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                    val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
+                    packageBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                synchronized(PythonExecutionLock) {
+                                    Python.getInstance().getModule("downloader")
+                                        .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
+                                }
+                            }.getOrElse { "بررسی وابستگی‌ها ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
+                        }
+                        val parsed = runCatching { org.json.JSONObject(result) }.getOrNull()
+                        val packages = parsed?.optJSONArray("packages")
+                        dependencyReport = if (parsed?.optBoolean("ok") == true && packages != null) {
+                            (0 until packages.length()).mapNotNull { packages.optJSONObject(it) }
+                                .joinToString("\n") { p ->
+                                    p.optString("name") + if (p.optBoolean("installed")) " · نصب‌شده" else " · نیازمند نصب"
+                                }.ifBlank { "کتابخانه خارجی شناسایی نشد." }
+                        } else parsed?.optString("error", result) ?: result
+                        packageBusy = false
+                    }
+                }, enabled = !packageBusy, modifier = Modifier.weight(1f)) {
+                    Text(if (en) "Scan imports" else "بررسی کد")
+                }
+            }
+            if (packageStatus.isNotBlank()) Text(packageStatus, color = muted, fontSize = 11.sp)
+            if (dependencyReport.isNotBlank()) Text(dependencyReport, color = muted, fontSize = 10.sp, lineHeight = 14.sp)
             Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(if (en) "Python runtime" else "محیط Python", color = fg, fontWeight = FontWeight.SemiBold)

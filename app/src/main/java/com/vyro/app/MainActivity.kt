@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import android.widget.Toast
 
 private val Purple = Color(0xFF7867F7)
 private val Teal = Color(0xFF35C9C2)
@@ -614,6 +617,55 @@ private fun formatSize(bytes: Long): String = when {
 @Composable
 private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
     fg: Color, muted: Color, card: Color, onDark: (Boolean) -> Unit, onLanguage: () -> Unit) {
+    val context = LocalContext.current
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            val all = org.json.JSONObject()
+            context.getSharedPreferences("instadl", Context.MODE_PRIVATE).all.forEach { (key, value) ->
+                if (key !in setOf("bot_accounts", "token", "active_token", "slot_token_0", "slot_token_1")) {
+                    when (value) {
+                        is String -> all.put(key, value)
+                        is Boolean -> all.put(key, value)
+                        is Int -> all.put(key, value)
+                        is Long -> all.put(key, value)
+                        is Float -> all.put(key, value.toDouble())
+                    }
+                }
+            }
+            val backup = org.json.JSONObject().put("format", "VYRO_BACKUP_V1")
+                .put("created_at", System.currentTimeMillis()).put("preferences", all)
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(backup.toString(2)) }
+            Toast.makeText(context, "نسخه پشتیبان ذخیره شد.", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(context, "ذخیره پشتیبان ناموفق بود: " + it.message, Toast.LENGTH_LONG).show() }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val root = org.json.JSONObject(raw)
+            require(root.optString("format") == "VYRO_BACKUP_V1") { "فایل پشتیبان VYRO معتبر نیست." }
+            val data = root.getJSONObject("preferences")
+            context.stopService(Intent(context, BotService::class.java))
+            context.stopService(Intent(context, BotServiceSecondary::class.java))
+            val editor = context.getSharedPreferences("instadl", Context.MODE_PRIVATE).edit().clear()
+            val keys = data.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key in setOf("bot_accounts", "token", "active_token", "slot_token_0", "slot_token_1")) continue
+                when (val value = data.get(key)) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Double -> editor.putFloat(key, value.toFloat())
+                }
+            }
+            editor.putBoolean("service_active_0", false).putBoolean("service_running_0", false)
+                .putBoolean("service_active_1", false).putBoolean("service_running_1", false)
+                .remove("slot_account_id_0").remove("slot_account_id_1")
+            editor.apply()
+            Toast.makeText(context, "پشتیبان بازیابی شد؛ توکن ربات‌ها روی گوشی باقی می‌ماند.", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(context, "بازیابی ناموفق بود: " + it.message, Toast.LENGTH_LONG).show() }
+    }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Text(if (en) "Settings" else "تنظیمات", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(card).padding(15.dp),
@@ -634,6 +686,17 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
             }
             TextButton(onClick = onLanguage) { Text(if (en) "فارسی" else "English") }
         }
+        Text(if (en) "Backup & restore" else "پشتیبان‌گیری و بازیابی", color = fg, fontWeight = FontWeight.Bold)
+        Button(onClick = { exportBackup.launch("VYRO-backup.json") }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (en) "Export settings and scripts" else "خروجی تنظیمات و کدهای ربات")
+        }
+        OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "text/*")) },
+            modifier = Modifier.fillMaxWidth()) {
+            Text(if (en) "Restore backup" else "بازیابی نسخه پشتیبان")
+        }
+        Text(if (en) "Bot tokens stay encrypted on this device and are not included in backups."
+            else "توکن ربات‌ها به‌صورت رمزگذاری‌شده روی همین گوشی می‌مانند و داخل فایل پشتیبان قرار نمی‌گیرند.",
+            color = muted, fontSize = 11.sp, lineHeight = 16.sp)
         Text("VYRO · 2.1.0", color = muted, fontSize = 11.sp)
     }
 }

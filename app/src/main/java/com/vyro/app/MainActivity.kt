@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.core.content.ContextCompat
@@ -321,7 +323,8 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             saved = false
         } else source = ""
     }
-    Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (en) "Bot code" else "کدنویسی ربات", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text(if (en) "Each bot has its own Python script. Saved code is executed by its bot service."
             else "هر ربات کد Python مستقل خودش را دارد. کد ذخیره‌شده هنگام دریافت پیام توسط سرویس همان ربات اجرا می‌شود.",
@@ -358,7 +361,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 }
             }
             OutlinedTextField(value = source, onValueChange = { source = it; saved = false },
-                modifier = Modifier.fillMaxWidth().weight(1f), placeholder = {
+                modifier = Modifier.fillMaxWidth().height(280.dp), placeholder = {
                     Text(if (en) "# Python bot handler" else "# کد Python ربات")
                 }, textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),

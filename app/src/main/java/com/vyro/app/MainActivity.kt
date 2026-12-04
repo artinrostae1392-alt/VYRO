@@ -1,9 +1,12 @@
 package com.vyro.app
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import androidx.activity.ComponentActivity
@@ -61,6 +64,10 @@ private val DarkCard = Color(0xFF151D32)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+        }
         setContent { VyroApp() }
     }
 }
@@ -150,7 +157,7 @@ private fun migrateLegacyBotCode(context: Context, bots: List<SavedBot>) {
     var changed = false
 
     for (bot in bots) {
-        if (codes.has(bot.id)) continue
+        if (codes.has(bot.id) && codes.optString(bot.id).isNotBlank()) continue
         val platformDraft = if (migratedPlatforms.add(bot.platform)) {
             oldEditor.getString("code_${bot.platform}", "").orEmpty()
         } else ""

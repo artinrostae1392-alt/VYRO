@@ -3,6 +3,7 @@ import re
 import sys
 import json
 import zipfile
+import hashlib
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
@@ -98,6 +99,9 @@ def _install_one(package_name, target):
         data = response.read(20 * 1024 * 1024 + 1)
     if len(data) > 20 * 1024 * 1024:
         raise RuntimeError("حجم دانلود از حد مجاز بیشتر شد.")
+    expected_hash = (wheel.get("digests") or {}).get("sha256", "")
+    if not expected_hash or hashlib.sha256(data).hexdigest().lower() != expected_hash.lower():
+        raise RuntimeError("بررسی صحت فایل بسته ناموفق بود؛ نصب متوقف شد.")
     temp = target / (normalized + ".tmp.whl")
     temp.write_bytes(data)
     dependencies = []
@@ -254,22 +258,13 @@ def detect_and_install_dependencies(source, install_dir):
     installed, failed = [], []
     target = str(Path(install_dir).resolve())
     Path(target).mkdir(parents=True, exist_ok=True)
-    if target not in sys.path:
-        sys.path.insert(0, target)
+    _activate_account_packages(target)
 
     for module in detected:
         package = module_to_distribution.get(module, module.replace("_", "-"))
         try:
-            try:
-                importlib.metadata.version(package)
+            if _account_has_distribution(package, target) or _module_available_for_account(module, target):
                 continue
-            except importlib.metadata.PackageNotFoundError:
-                pass
-            try:
-                if importlib.util.find_spec(module) is not None:
-                    continue
-            except (ImportError, ValueError):
-                pass
             result = install_package(package, target)
             if result.startswith("نصب شد:"):
                 installed.append(package)
@@ -323,11 +318,9 @@ def scan_dependencies(source, install_dir=None):
                 if isinstance(value, str) and value and not value.startswith("."):
                     modules.add(value.split(".")[0])
 
-    if install_dir:
-        target = str(Path(install_dir).resolve())
-        Path(target).mkdir(parents=True, exist_ok=True)
-        if target not in sys.path:
-            sys.path.insert(0, target)
+    target = str(Path(install_dir or ".").resolve())
+    Path(target).mkdir(parents=True, exist_ok=True)
+    _activate_account_packages(target)
 
     stdlib = getattr(sys, "stdlib_module_names", set())
     packages = []
@@ -340,7 +333,6 @@ def scan_dependencies(source, install_dir=None):
         if normalized in seen:
             continue
         seen.add(normalized)
-        installed = False
         installed = _account_has_distribution(package, target) or _module_available_for_account(module, target)
         packages.append({"module": module, "name": package, "installed": installed})
     return json.dumps({"ok": True, "packages": packages}, ensure_ascii=False)

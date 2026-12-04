@@ -8,6 +8,73 @@ from pathlib import Path
 from urllib.parse import quote
 
 
+
+def _activate_account_packages(package_dir):
+    """Put the selected bot's packages first without duplicating stale sys.path entries."""
+    path = str(Path(package_dir).resolve())
+    while path in sys.path:
+        sys.path.remove(path)
+    sys.path.insert(0, path)
+    return path
+
+
+def _account_has_distribution(package_name, target):
+    """Check the selected bot and shared runtime, never another bot's private packages."""
+    import importlib.metadata
+
+    normalized = re.sub(r"[-_.]+", "-", package_name).lower()
+    target = Path(target).resolve()
+    accounts_root = target.parent.parent
+    try:
+        distributions = importlib.metadata.distributions()
+        for dist in distributions:
+            try:
+                name = dist.metadata.get("Name") or dist.metadata.get("name") or ""
+                if re.sub(r"[-_.]+", "-", name).lower() != normalized:
+                    continue
+                dist_path = Path(str(getattr(dist, "_path", ""))).resolve()
+                if target == dist_path or target in dist_path.parents:
+                    return True
+                # Ignore packages installed under any other bot account.
+                if accounts_root == dist_path or accounts_root in dist_path.parents:
+                    continue
+                return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def _module_available_for_account(module_name, target):
+    """Check module resolution without accepting another account's private copy."""
+    import importlib.util
+
+    target = Path(target).resolve()
+    accounts_root = target.parent.parent
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except (ImportError, ValueError, ModuleNotFoundError):
+        return False
+    if spec is None:
+        return False
+    locations = list(spec.submodule_search_locations or [])
+    if spec.origin and spec.origin not in ("built-in", "frozen"):
+        locations.append(spec.origin)
+    if not locations:
+        return spec.origin in ("built-in", "frozen")
+    for location in locations:
+        try:
+            resolved = Path(location).resolve()
+            if resolved == target or target in resolved.parents:
+                return True
+            if resolved == accounts_root or accounts_root in resolved.parents:
+                continue
+            return True
+        except Exception:
+            continue
+    return False
+
 def _install_one(package_name, target):
     """Download and safely extract the latest universal pure-Python wheel."""
     normalized = re.sub(r"[-_.]+", "-", package_name).lower()
@@ -65,9 +132,7 @@ def install_package(package_name, install_dir):
         return "نام بسته نامعتبر است."
     target = Path(install_dir).resolve()
     target.mkdir(parents=True, exist_ok=True)
-    if str(target) not in sys.path:
-        sys.path.insert(0, str(target))
-    import importlib.metadata
+    _activate_account_packages(target)
     visited = set()
     installed = []
 
@@ -78,11 +143,8 @@ def install_package(package_name, install_dir):
         if depth > 12 or len(visited) >= 40:
             raise RuntimeError("تعداد وابستگی‌های تو در تو بیش از حد مجاز است.")
         visited.add(normalized)
-        try:
-            importlib.metadata.version(current)
+        if _account_has_distribution(current, target):
             return
-        except importlib.metadata.PackageNotFoundError:
-            pass
         for dependency in _install_one(current, target):
             install_tree(dependency, depth + 1)
         installed.append(current)
@@ -99,8 +161,7 @@ def run_custom_script(source, message_text, output_dir, bot_token="", platform="
     os.makedirs(output_dir, exist_ok=True)
     package_dir = os.path.join(output_dir, "python_packages")
     os.makedirs(package_dir, exist_ok=True)
-    if package_dir not in sys.path:
-        sys.path.insert(0, package_dir)
+    _activate_account_packages(package_dir)
     namespace = {
         "__builtins__": __builtins__,
         "DOWNLOAD_DIR": output_dir,
@@ -126,8 +187,7 @@ def list_installed_packages(install_dir):
     import importlib.metadata
     target = str(Path(install_dir).resolve())
     Path(target).mkdir(parents=True, exist_ok=True)
-    if target not in sys.path:
-        sys.path.insert(0, target)
+    _activate_account_packages(target)
     found = {}
     try:
         for dist in importlib.metadata.distributions():
@@ -281,14 +341,7 @@ def scan_dependencies(source, install_dir=None):
             continue
         seen.add(normalized)
         installed = False
-        try:
-            importlib.metadata.version(package)
-            installed = True
-        except importlib.metadata.PackageNotFoundError:
-            try:
-                installed = importlib.util.find_spec(module) is not None
-            except (ImportError, ValueError):
-                installed = False
+        installed = _account_has_distribution(package, target) or _module_available_for_account(module, target)
         packages.append({"module": module, "name": package, "installed": installed})
     return json.dumps({"ok": True, "packages": packages}, ensure_ascii=False)
 

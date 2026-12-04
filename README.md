@@ -1,36 +1,34 @@
-# VYRO 2.0.0
+# VYRO 2.1.0
 
-VYRO is an Android Telegram/Rubika bot manager rebuilt around the working bot engine from the earlier InstaDL-Manager project.
+VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
 Build target: Android debug APK (GitHub Actions).
 
-## Restored capabilities
+## Integrated capabilities
 
-- Multiple Telegram and Rubika bot accounts
-- Real foreground bot services with incoming update polling and start/stop controls
-- Two independent bot execution slots
-- Per-account Python scripts with `handle_message(text)`
-- Python dependency scanning and installation for supported pure-Python wheels
-- Reply keyboards, text replies, file replies, channel text/file publishing
-- Scheduled publishing hooks checked by the bot service
-- Downloaded-file library per account and across accounts
-- Python library inventory, activity logs, notifications, statistics dashboard
-- Backup and restore for settings and scripts
-- Minecraft Java Modrinth auto-poster script with loader/version filters, scheduling, duplicate detection and file integrity checks
-- Bot tokens stored using Android Keystore AES-GCM encryption
+- Telegram and Rubika bot accounts with Android Keystore AES-GCM token storage
+- Real foreground services for bot polling, with two independent execution slots
+- Start/stop controls and live connection status in the VYRO home screen
+- Per-account Python scripts; the bot service invokes each account's own handler
+- Starter templates for automatic replies/keyboards, scheduled publishing, and Minecraft Java Modrinth posting
+- Per-account Python package installation for supported universal pure-Python wheels
+- Python import/dependency scanning from the code editor
+- Activity logs and per-account counters for received messages, replies, downloads, and errors
+- Download manager and local downloaded-file view
+- Backup and restore for settings and scripts; bot tokens are excluded from backups
 
-## Important notes
+## Important limitations
 
-- The bot service runs on the phone as a foreground service. Android power management, network loss, and foreground-service time limits can interrupt it; this is not a guaranteed 24/7 hosting service.
+- Bot services run on the phone. Android power management, network loss, and foreground-service time limits can interrupt them; this is not guaranteed 24/7 hosting.
 - Custom Python scripts execute locally inside the app. Only run code from sources you trust.
-- Python dependency installation supports universal pure-Python wheels; native-extension packages may not install.
-- Credentials are not exported in backups. After restoring a backup, reconnect each bot by entering its token again.
-- The Minecraft auto-poster script is for Java mods from Modrinth. Its license filter currently allows only CC0-1.0 and Unlicense. Bedrock discovery and video publishing are not implemented.
-- FFmpeg/FFprobe are bundled for the supported arm64 build.
+- The package installer supports universal pure-Python wheels; packages requiring native extensions may not install.
+- Credentials are not exported in backups. Reconnect bots after restoring on another device.
+- Minecraft automation currently targets Java mods from Modrinth. Bedrock discovery and video publishing are not included.
+- This is an arm64 Android build.
 
 ## Build
 
-Requires JDK 17, Android SDK 35, Gradle 8.9, and Android NDK compatible with the Chaquopy/FFmpeg dependencies.
+Requires JDK 17, Android SDK 35, Gradle 8.9, and the Android NDK required by Chaquopy/FFmpeg dependencies.
 
 ```bash
 gradle :app:assembleDebug

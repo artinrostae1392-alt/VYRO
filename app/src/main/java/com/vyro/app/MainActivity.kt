@@ -909,7 +909,7 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
         Text(if (en) "Bot tokens stay encrypted on this device and are not included in backups."
             else "توکن ربات‌ها به‌صورت رمزگذاری‌شده روی همین گوشی می‌مانند و داخل فایل پشتیبان قرار نمی‌گیرند.",
             color = muted, fontSize = 11.sp, lineHeight = 16.sp)
-        Text("VYRO · 2.1.0", color = muted, fontSize = 11.sp)
+        Text("VYRO · 2.2.0", color = muted, fontSize = 11.sp)
     }
 }
 

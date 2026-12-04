@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import androidx.compose.foundation.shape.CircleShape
@@ -610,8 +612,15 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
     }
     val files = remember(refresh, selectedId) {
         val downloads = directory.listFiles()?.filter { it.isFile }.orEmpty()
+        val packageRoot = File(accountDirectory, "python_packages").absolutePath + File.separator
         val accountFiles = if (selectedId.isBlank()) emptyList() else accountDirectory.walkTopDown()
-            .filter { it.isFile }.toList()
+            .filter { file ->
+                file.isFile &&
+                    !file.absolutePath.startsWith(packageRoot) &&
+                    !file.absolutePath.contains(File.separator + "__pycache__" + File.separator) &&
+                    !file.name.endsWith(".pyc", ignoreCase = true) &&
+                    !file.name.endsWith(".tmp.whl", ignoreCase = true)
+            }.toList()
         (downloads + accountFiles).distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
     }
 
@@ -679,6 +688,22 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
                                 Text(file.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                 Text(formatSize(file.length()), color = muted, fontSize = 10.sp)
                             }
+                            TextButton(onClick = {
+                                runCatching {
+                                    val uri = FileProvider.getUriForFile(
+                                        context, "${context.packageName}.fileprovider", file
+                                    )
+                                    val mime = MimeTypeMap.getSingleton()
+                                        .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+                                    val viewIntent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    context.startActivity(Intent.createChooser(
+                                        viewIntent, if (en) "Open file" else "باز کردن فایل"
+                                    ))
+                                }.onFailure {
+                                    status = if (en) "No app can open this file." else "برنامه‌ای برای باز کردن این فایل پیدا نشد."
+                                }
+                            }) { Text(if (en) "Open" else "بازکردن", color = Teal) }
                             TextButton(onClick = { if (file.delete()) refresh++ }) {
                                 Text(if (en) "Delete" else "حذف", color = Color(0xFFE36B78))
                             }

@@ -151,7 +151,10 @@ open class BotService : Service() {
                         val message = update.optJSONObject("message") ?: continue
                         val chatId = message.optJSONObject("chat")?.optLong("id") ?: continue
                         val text = message.optString("text", message.optString("caption", ""))
-                        val sender = message.optJSONObject("from")?.optString("username", "").orEmpty()
+                        val from = message.optJSONObject("from")
+                        val sender = from?.optString("username", "").orEmpty()
+                        val personId = from?.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: chatId.toString()
+                        BotWorkspace.recordInteraction(this, accountId, personId, chatId.toString())
                         log("پیام دریافتی", "chat=$chatId${if (sender.isNotBlank()) " @$sender" else ""}: ${text.ifBlank { "[پیام غیرمتنی]" }}")
                         val mediaFileId = message.optJSONObject("voice")?.optString("file_id")
                             ?.takeIf { it.isNotBlank() }
@@ -245,8 +248,10 @@ open class BotService : Service() {
     private fun runCustomHandler(message: String, chatId: String, rubika: Boolean, progressMessageId: Long = 0L): String {
         val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
         val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        val source = map.optString(accountId, "")
+        val legacySource = map.optString(accountId, "")
+        val source = BotWorkspace.readScript(this, accountId, legacySource)
         if (source.isBlank()) return "TEXT:برای این حساب هنوز کد اختصاصی وارد نشده است. از تنظیمات ربات، فایل Python را وارد کن."
+        if (!BotWorkspace.scriptFile(this, accountId).isFile) runCatching { BotWorkspace.writeScript(this, accountId, source) }
         return try {
             // Every bot account gets its own private working directory.
             // A script cannot accidentally pick up another account's temporary files.
@@ -270,8 +275,10 @@ open class BotService : Service() {
     private fun runCustomFile(filePath: String, chatId: String): String {
         val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
         val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        val source = map.optString(accountId, "")
+        val legacySource = map.optString(accountId, "")
+        val source = BotWorkspace.readScript(this, accountId, legacySource)
         if (source.isBlank()) return "TEXT:برای این حساب هنوز کد اختصاصی وارد نشده است."
+        if (!BotWorkspace.scriptFile(this, accountId).isFile) runCatching { BotWorkspace.writeScript(this, accountId, source) }
         return try {
             val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
             val accountWorkDir = File(filesDir, "bot_accounts/$safeAccountFolder")
@@ -313,6 +320,37 @@ open class BotService : Service() {
         val output = File(dir, "incoming_${System.currentTimeMillis()}.$ext")
         output.writeBytes(bytes)
         return output
+    }
+
+    private fun findRubikaUserId(value: Any?): String? {
+        val wanted = setOf("user_id", "userid", "sender_id", "senderid", "from_id", "fromid", "author_id", "authorid")
+        return when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    if (key.lowercase() in wanted) {
+                        val id = child?.toString().orEmpty()
+                        if (id.isNotBlank() && id != "null") return id
+                    }
+                }
+                val nestedKeys = value.keys()
+                while (nestedKeys.hasNext()) {
+                    val nested = findRubikaUserId(value.opt(nestedKeys.next()))
+                    if (nested != null) return nested
+                }
+                null
+            }
+            is org.json.JSONArray -> {
+                for (i in 0 until value.length()) {
+                    val nested = findRubikaUserId(value.opt(i))
+                    if (nested != null) return nested
+                }
+                null
+            }
+            else -> null
+        }
     }
 
     private fun findRubikaFileId(value: Any?): String? {
@@ -821,6 +859,8 @@ open class BotService : Service() {
                     val messageId = chatId + ":" + rawId
                     if (messageId in persisted || messageId in processedRubikaMessageIds) continue
                     val incomingFileId = findRubikaFileId(message)
+                    val personId = findRubikaUserId(message) ?: chatId
+                    BotWorkspace.recordInteraction(this, accountId, personId, chatId)
                     log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text.ifBlank { "[فایل دریافتی]" })
                     try {
                         val result = if (incomingFileId != null) {

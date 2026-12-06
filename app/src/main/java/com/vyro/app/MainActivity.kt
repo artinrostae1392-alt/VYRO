@@ -84,6 +84,7 @@ private fun loadBotsWithMigration(context: Context): List<SavedBot> {
     val secure = runCatching { BotVault.load(context) }.getOrDefault(emptyList())
     if (secure.isNotEmpty()) {
         migrateLegacyBotCode(context, secure)
+        BotWorkspace.migrateScripts(context, secure)
         return secure
     }
 
@@ -143,6 +144,7 @@ private fun loadBotsWithMigration(context: Context): List<SavedBot> {
         }
     }
     migrateLegacyBotCode(context, migrated)
+    BotWorkspace.migrateScripts(context, migrated)
     return migrated
 }
 
@@ -401,6 +403,24 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             fontSize = 11.sp, modifier = Modifier.weight(1f)
                         )
                     }
+                    val usage = BotWorkspace.readStats(context, bot.id)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFFEFF1FF)).padding(10.dp)) {
+                            Text(if (en) "UNIQUE USERS" else "کاربران یکتا", color = Color(0xFF68739A), fontSize = 9.sp)
+                            Text(usage.uniqueUsers.toString(), color = Color(0xFF343B75), fontSize = 19.sp, fontWeight = FontWeight.Black)
+                        }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFFE8F8F4)).padding(10.dp)) {
+                            Text(if (en) "ACTIVE 24H" else "فعال در ۲۴ ساعت", color = Color(0xFF4E887B), fontSize = 9.sp)
+                            Text(usage.active24h.toString(), color = Color(0xFF14785F), fontSize = 19.sp, fontWeight = FontWeight.Black)
+                        }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFFFFF3E7)).padding(10.dp)) {
+                            Text(if (en) "MESSAGES" else "کل پیام‌ها", color = Color(0xFF9A754F), fontSize = 9.sp)
+                            Text(usage.totalMessages.toString(), color = Color(0xFF9A5D1B), fontSize = 19.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
+                    Text(if (en) "Counts are collected from messages received while this bot is running."
+                        else "آمار از پیام‌هایی محاسبه می‌شود که هنگام روشن بودن همین ربات دریافت شده‌اند.",
+                        color = muted, fontSize = 9.sp, lineHeight = 13.sp)
                     Button(
                         onClick = { toggleBot(bot, activeSlot) },
                         modifier = Modifier.fillMaxWidth().height(58.dp),
@@ -542,7 +562,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         if (selectedId.isNotBlank()) {
             val map = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
                 .getOrElse { org.json.JSONObject() }
-            source = map.optString(selectedId, "")
+            source = BotWorkspace.readScript(context, selectedId, map.optString(selectedId, ""))
             saved = false
             status = ""
             dependencyReport = ""
@@ -674,10 +694,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     if (selectedId.isBlank()) status = "یک ربات مقصد انتخاب کن."
                     else if (source.length > 128_000) status = "حجم کد بیشتر از ۱۲۸ کیلوبایت است."
                     else {
-                        val map = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
-                            .getOrElse { org.json.JSONObject() }
-                        map.put(selectedId, source)
-                        prefs.edit().putString("account_custom_codes", map.toString()).apply()
+                        BotWorkspace.writeScript(context, selectedId, source)
                         saved = true
                         status = "کد با موفقیت برای «${selectedBot?.name}» ذخیره شد."
                     }

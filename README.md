@@ -1,4 +1,4 @@
-# VYRO 2.3.1
+# VYRO 2.3.2
 
 VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
@@ -44,7 +44,7 @@ UI version label and starter-template selector are aligned with 2.2.0.
 - Added Persian reply-keyboard menus and bundled edge-tts in the Python runtime.
 
 
-## VYRO 2.3.1 — redesigned workspace, templates and analytics
+## VYRO 2.3.2 — usage trend analytics
 
 - Dashboard redesigned around larger per-bot status cards and full-width start/stop controls.
 - Code workshop now requires an explicit target bot selection, shows the bot name and platform above the editor, and supports importing a Python file into that selected bot.
@@ -61,3 +61,11 @@ UI version label and starter-template selector are aligned with 2.2.0.
 - Removing one bot deletes only that bot's private workspace; other bots' scripts and packages remain untouched.
 - The Home dashboard shows each bot's observed unique users, users active in the last 24 hours, and total incoming messages.
 - User identifiers are hashed before being stored locally. Counts are based on incoming messages received while that bot is running; they cannot include people who opened a chat but never sent a message. For Rubika, if an update does not expose a sender ID, the conversation ID is used as a fallback.
+
+
+## Usage trends
+
+- Daily incoming-message history is tracked separately for each bot.
+- The Home dashboard includes a combined 14-day chart for all connected bots and a separate chart for each bot.
+- Each chart compares the latest 7 days with the previous 7 days and labels the direction/percentage change.
+- Trend history begins when this version's daily analytics tracking is installed; earlier days are not reconstructed.

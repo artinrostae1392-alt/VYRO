@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import okhttp3.MediaType.Companion.toMediaType
@@ -273,6 +275,28 @@ open class BotService : Service() {
                     if (!file.exists() || !file.isFile || file.length() > 48L * 1024 * 1024)
                         throw IllegalStateException("فایل انتشار پیدا نشد یا بیشتر از ۴۸ مگابایت است.")
                     if (rubika) rubikaSendMedia(target, file, caption) else sendTelegramMedia(target, file, caption)
+                }
+                result.startsWith("AUDIO_FROM:") -> {
+                    val video = File(result.substringAfter("AUDIO_FROM:").trim())
+                    if (!video.exists() || !video.isFile) throw IllegalStateException("ویدئوی اصلی برای استخراج صدا پیدا نشد.")
+                    val audio = File(video.parentFile, video.nameWithoutExtension + "_audio.mp3")
+                    val session = FFmpegKit.executeWithArguments(arrayOf(
+                        "-y", "-i", video.absolutePath, "-vn", "-codec:a", "libmp3lame", "-q:a", "2", audio.absolutePath
+                    ))
+                    if (!ReturnCode.isSuccess(session.returnCode) || !audio.exists() || audio.length() < 1000L) {
+                        throw IllegalStateException("تبدیل صدای ویدئو به MP3 ناموفق بود.")
+                    }
+                    if (audio.length() > 48L * 1024 * 1024) throw IllegalStateException("فایل MP3 از سقف ارسال بزرگ‌تر است.")
+                    if (rubika) {
+                        rubikaSendMedia(chatId, audio, "🎵 صدای استخراج‌شده")
+                        rubikaSendMedia(chatId, video, "🎬 ویدئوی اصلی")
+                        rubikaSendText(chatId, "✅ استخراج صدا و ارسال ویدئوی اصلی کامل شد؛ ۱۰۰٪")
+                    } else {
+                        sendTelegramMedia(chatId, audio, "🎵 صدای استخراج‌شده")
+                        sendTelegramMedia(chatId, video, "🎬 ویدئوی اصلی")
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ استخراج MP3 و ارسال ویدئوی اصلی کامل شد • ۱۰۰٪")
+                    }
+                    log("استخراج صدای اینستاگرام", "MP3 و ویدئوی اصلی برای chat=$chatId ارسال شدند.")
                 }
                 result.startsWith("FILE:") -> {
                     val file = File(result.substringAfter("FILE:").trim())

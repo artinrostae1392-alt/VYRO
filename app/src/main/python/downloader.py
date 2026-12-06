@@ -268,7 +268,7 @@ def detect_and_install_dependencies(source, install_dir):
         "PIL": "Pillow", "cv2": "opencv-python", "bs4": "beautifulsoup4",
         "yaml": "PyYAML", "sklearn": "scikit-learn", "Crypto": "pycryptodome",
         "dateutil": "python-dateutil", "dotenv": "python-dotenv",
-        "telegram": "python-telegram-bot", "yt_dlp": "yt-dlp",
+        "telegram": "python-telegram-bot", "yt_dlp": "yt-dlp", "edge_tts": "edge-tts",
     }
     try:
         tree = ast.parse(source or "")

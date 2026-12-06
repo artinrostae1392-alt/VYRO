@@ -52,3 +52,12 @@ UI version label and starter-template selector are aligned with 2.2.0.
 - VoiceMaker now includes Persian/English TTS, female/male voices, natural/robotic styles, five speed presets, pitch controls, 2–5 speaker dialogue, eight audio effects, audio translation, PDF-to-speech, and searchable/renamable/deletable/resendable history.
 - Incoming Telegram and Rubika media are routed to the selected bot's optional `handle_file(file_path)` handler. File processing is limited to 20 MB.
 - Some operations depend on third-party network services (Instagram availability, Edge TTS, speech recognition and translation); those services may change or be unavailable. Private Instagram content is not bypassed.
+
+
+## Per-bot isolation and usage analytics
+
+- Each bot's Python source is stored in its own private app directory as `bot_accounts/<bot-id>/bot.py`; code is no longer saved as one shared editor document.
+- Each bot keeps its own Python packages, working files, incoming media, logs and usage analytics directory. Selecting a bot in the editor is required before editing or saving its script.
+- Removing one bot deletes only that bot's private workspace; other bots' scripts and packages remain untouched.
+- The Home dashboard shows each bot's observed unique users, users active in the last 24 hours, and total incoming messages.
+- User identifiers are hashed before being stored locally. Counts are based on incoming messages received while that bot is running; they cannot include people who opened a chat but never sent a message. For Rubika, if an update does not expose a sender ID, the conversation ID is used as a fallback.

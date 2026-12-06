@@ -369,3 +369,57 @@ def scan_dependencies(source, install_dir=None):
         packages.append({"module": module, "name": package, "installed": installed})
     return json.dumps({"ok": True, "packages": packages}, ensure_ascii=False)
 
+
+
+def run_custom_file(source, file_path, output_dir, bot_token="", platform="telegram", chat_id=""):
+    """Run a template's optional incoming-media handler for one bot account."""
+    if not source or not source.strip():
+        return "TEXT:برای این ربات هنوز کد اختصاصی ذخیره نشده است."
+    os.makedirs(output_dir, exist_ok=True)
+    package_dir = os.path.join(output_dir, "python_packages")
+    os.makedirs(package_dir, exist_ok=True)
+    _activate_account_packages(package_dir)
+    _purge_foreign_account_modules(package_dir)
+    namespace = {
+        "__builtins__": __builtins__, "DOWNLOAD_DIR": output_dir,
+        "BOT_TOKEN": bot_token, "BOT_PLATFORM": platform, "CHAT_ID": str(chat_id),
+    }
+    try:
+        exec(compile(source, "<account_bot_script>", "exec"), namespace, namespace)
+        handler = namespace.get("handle_file")
+        if not callable(handler):
+            return "TEXT:این قالب دریافت فایل را پشتیبانی نمی‌کند."
+        result = handler(file_path)
+        return str(result)[:4000] if result is not None else ""
+    except Exception as exc:
+        return "TEXT:خطا در پردازش فایل ورودی: " + str(exc)[:400]
+
+
+def transcribe_translate_audio(wav_path, target_language, output_dir):
+    """Transcribe a WAV file, translate it, then synthesize a translated MP3."""
+    import asyncio, time, hashlib
+    import speech_recognition as sr
+    from deep_translator import GoogleTranslator
+    import edge_tts
+    language_map = {
+        "fa": "fa-IR-DilaraNeural", "en": "en-US-JennyNeural",
+        "de": "de-DE-KatjaNeural", "fr": "fr-FR-DeniseNeural",
+        "es": "es-ES-ElviraNeural", "tr": "tr-TR-EmelNeural",
+        "ru": "ru-RU-SvetlanaNeural", "ar": "ar-SA-ZariyahNeural",
+    }
+    target = target_language if target_language in language_map else "fa"
+    recognizer = sr.Recognizer()
+    with sr.AudioFile(wav_path) as source:
+        audio = recognizer.record(source)
+    transcript = recognizer.recognize_google(audio)
+    translated = GoogleTranslator(source="auto", target=target).translate(transcript)
+    if not translated:
+        raise RuntimeError("متن ترجمه‌شده خالی است.")
+    os.makedirs(output_dir, exist_ok=True)
+    digest = hashlib.sha256((translated + str(time.time_ns())).encode()).hexdigest()[:12]
+    output = os.path.join(output_dir, "translated_" + digest + ".mp3")
+    async def create():
+        await edge_tts.Communicate(translated[:3000], language_map[target]).save(output)
+    asyncio.run(create())
+    return json.dumps({"ok": True, "transcript": transcript[:3000],
+                       "translation": translated[:3000], "file": output}, ensure_ascii=False)

@@ -484,9 +484,12 @@ open class BotService : Service() {
                     val file = File(result.substringAfter("FILE:").trim())
                     if (!file.exists() || !file.isFile || file.length() > 48L * 1024 * 1024)
                         throw IllegalStateException("فایل خروجی پیدا نشد یا حجم آن بیش از حد مجاز است.")
-                    if (rubika) rubikaSendMedia(chatId, file) else {
+                    if (rubika) {
+                        rubikaSendMedia(chatId, file)
+                        rubikaSendText(chatId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
+                    } else {
                         sendTelegramMedia(chatId, file)
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ دانلود و ارسال ویدئو کامل شد.")
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
                     }
                 }
                 result.startsWith("KEYBOARD:") -> {
@@ -588,12 +591,14 @@ open class BotService : Service() {
         val kind = when (ext) {
             "jpg", "jpeg", "png", "webp" -> "photo"
             "mp4", "m4v", "mov" -> "video"
+            "mp3", "m4a", "aac", "wav", "ogg" -> "audio"
             else -> "document"
         }
-        val endpoint = when (kind) { "photo" -> "sendPhoto"; "video" -> "sendVideo"; else -> "sendDocument" }
+        val endpoint = when (kind) { "photo" -> "sendPhoto"; "video" -> "sendVideo"; "audio" -> "sendAudio"; else -> "sendDocument" }
         val mime = when (kind) {
             "photo" -> "image/*".toMediaType()
             "video" -> "video/*".toMediaType()
+            "audio" -> if (ext == "mp3") "audio/mpeg".toMediaType() else "audio/*".toMediaType()
             else -> "application/octet-stream".toMediaType()
         }
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)

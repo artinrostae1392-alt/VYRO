@@ -24,6 +24,7 @@ def _state():
     data.setdefault("settings", dict(DEFAULTS))
     data.setdefault("history", [])
     data.setdefault("awaiting_dialogue", False)
+    data.setdefault("awaiting_voice_text", False)
     return data
 
 def _save(data):
@@ -115,6 +116,9 @@ def _dialogue(raw, data):
             try: os.remove(part)
             except Exception: pass
 
+def _keyboard(message, rows):
+    return "KEYBOARD:" + json.dumps({"text": message, "buttons": rows}, ensure_ascii=False)
+
 def _help():
     return ("🎙 <b>VYRO Voice Studio</b>\n\n"
             "/voice متن — ساخت ویس فارسی\n/voice en متن — ساخت ویس انگلیسی\n"
@@ -125,7 +129,33 @@ def _help():
 def handle_message(text):
     msg = (text or "").strip()
     data = _state()
-    if msg in ("/start", "/help"): return "TEXT:" + _help()
+    if msg in ("/start", "/help"):
+        return _keyboard("🎙 به استودیوی ویس‌ساز خوش آمدی. یک بخش را انتخاب کن:", [
+            ["🎙 ساخت ویس", "⚙️ تنظیمات صدا"],
+            ["🎭 گفت‌وگوی چندگوینده", "📚 تاریخچه ویس‌ها"],
+            ["❔ راهنما"]
+        ])
+    if msg == "❔ راهنما": return "TEXT:" + _help()
+    if msg == "🎙 ساخت ویس":
+        data["awaiting_voice_text"] = True; _save(data)
+        return "TEXT:متنت را بفرست تا به فایل MP3 تبدیلش کنم. برای انگلیسی ابتدای متن بنویس en:"
+    if msg == "⚙️ تنظیمات صدا":
+        return _keyboard("تنظیمات صدا را انتخاب کن:", [
+            ["صدای زنانه", "صدای مردانه"],
+            ["صدای شاد", "صدای آرام"],
+            ["صدای رباتی", "تاریخچه ویس‌ها"],
+            ["بازگشت به منو"]
+        ])
+    if msg == "صدای زنانه": msg = "/voice set female"
+    elif msg == "صدای مردانه": msg = "/voice set male"
+    elif msg == "صدای شاد": msg = "/voice set bright"
+    elif msg == "صدای آرام": msg = "/voice set calm"
+    elif msg == "صدای رباتی": msg = "/voice set robot"
+    elif msg == "تاریخچه ویس‌ها": msg = "/voice history"
+    elif msg == "بازگشت به منو":
+        return _keyboard("منوی اصلی:", [["🎙 ساخت ویس", "⚙️ تنظیمات صدا"], ["🎭 گفت‌وگوی چندگوینده", "📚 تاریخچه ویس‌ها"], ["❔ راهنما"]])
+    if msg == "🎭 گفت‌وگوی چندگوینده": msg = "/dialogue"
+    if msg == "📚 تاریخچه ویس‌ها": msg = "/voice history"
     if msg == "/voice history":
         history = data.get("history", [])[:10]
         if not history: return "TEXT:هنوز ویسی ساخته نشده است."
@@ -158,6 +188,12 @@ def handle_message(text):
     if msg == "/dialogue":
         data["awaiting_dialogue"] = True; _save(data)
         return "TEXT:حالا پیام بعدی را در ۲ تا ۵ خط بفرست؛ هر خط speaker|text باشد.\nمثال:\nfemale|سلام!\nmale|خوبی؟\nbright|ممنونم!"
+    if data.get("awaiting_voice_text") and not msg.startswith("/"):
+        data["awaiting_voice_text"] = False; _save(data)
+        language = data["settings"].get("language", "fa")
+        if msg.lower().startswith("en:"):
+            language, msg = "en", msg[3:].strip()
+        return _generate(msg, language, data)
     if data.get("awaiting_dialogue") and "|" in msg:
         data["awaiting_dialogue"] = False; _save(data)
         return _dialogue(msg, data)

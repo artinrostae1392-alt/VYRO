@@ -342,6 +342,73 @@ open class BotService : Service() {
                         throw IllegalStateException("فایل انتشار پیدا نشد یا بیشتر از ۴۸ مگابایت است.")
                     if (rubika) rubikaSendMedia(target, file, caption) else sendTelegramMedia(target, file, caption)
                 }
+                result.startsWith("VOICE_EFFECT:") -> {
+                    val payload = result.substringAfter("VOICE_EFFECT:")
+                    val sourcePath = payload.substringBefore("|").trim()
+                    val effect = payload.substringAfter("|", "").trim()
+                    val input = File(sourcePath)
+                    if (!input.exists()) throw IllegalStateException("فایل صوتی ورودی پیدا نشد.")
+                    val filters = mapOf(
+                        "deep" to "asetrate=44100*0.8,aresample=44100,atempo=1.25",
+                        "high" to "asetrate=44100*1.25,aresample=44100,atempo=0.8",
+                        "robot" to "aecho=0.8:0.88:60:0.4,chorus=0.5:0.9:50:0.4:0.25:2",
+                        "slow" to "atempo=0.75",
+                        "fast" to "atempo=1.25",
+                        "chipmunk" to "asetrate=44100*1.5,aresample=44100,atempo=0.6667",
+                        "echo" to "aecho=0.8:0.9:1000|1800:0.3|0.25",
+                        "radio" to "highpass=f=300,lowpass=f=3000,acrusher=bits=8:mix=0.4"
+                    )
+                    val filter = filters[effect] ?: throw IllegalStateException("افکت انتخاب‌شده معتبر نیست.")
+                    val output = File(input.parentFile, input.nameWithoutExtension + "_" + effect + ".mp3")
+                    val session = FFmpegKit.executeWithArguments(arrayOf(
+                        "-y", "-i", input.absolutePath, "-vn", "-filter:a", filter,
+                        "-codec:a", "libmp3lame", "-q:a", "2", output.absolutePath
+                    ))
+                    if (!ReturnCode.isSuccess(session.returnCode) || !output.exists() || output.length() < 1000L) {
+                        throw IllegalStateException("اعمال افکت صوتی ناموفق بود.")
+                    }
+                    if (rubika) rubikaSendMedia(chatId, output, "🎚 خروجی تغییر صدا • $effect")
+                    else {
+                        sendTelegramMedia(chatId, output, "🎚 خروجی تغییر صدا • $effect")
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ افکت صوتی اعمال شد.")
+                    }
+                    log("تغییر صدا", "افکت $effect برای chat=$chatId اعمال شد.")
+                }
+                result.startsWith("AUDIO_TRANSLATE:") -> {
+                    val payload = result.substringAfter("AUDIO_TRANSLATE:")
+                    val sourcePath = payload.substringBefore("|").trim()
+                    val targetLanguage = payload.substringAfter("|", "fa").trim()
+                    val input = File(sourcePath)
+                    if (!input.exists()) throw IllegalStateException("فایل صوتی برای ترجمه پیدا نشد.")
+                    val wav = File(input.parentFile, input.nameWithoutExtension + "_speech.wav")
+                    val conversion = FFmpegKit.executeWithArguments(arrayOf(
+                        "-y", "-i", input.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", wav.absolutePath
+                    ))
+                    if (!ReturnCode.isSuccess(conversion.returnCode) || !wav.exists() || wav.length() < 1000L) {
+                        throw IllegalStateException("آماده‌سازی فایل صوتی برای تشخیص گفتار ناموفق بود.")
+                    }
+                    val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                    val workDir = File(filesDir, "bot_accounts/$safeAccountFolder")
+                    val response = synchronized(PythonExecutionLock) {
+                        Python.getInstance().getModule("downloader")
+                            .callAttr("transcribe_translate_audio", wav.absolutePath, targetLanguage, workDir.absolutePath).toString()
+                    }
+                    val translated = JSONObject(response)
+                    if (!translated.optBoolean("ok")) throw IllegalStateException(translated.optString("error", "ترجمه صوتی ناموفق بود."))
+                    val audio = File(translated.optString("file"))
+                    if (!audio.exists()) throw IllegalStateException("فایل صوتی ترجمه‌شده پیدا نشد.")
+                    val transcript = translated.optString("transcript")
+                    val translation = translated.optString("translation")
+                    val summary = "📝 متن تشخیص‌داده‌شده:\n$transcript\n\n🌐 ترجمه:\n$translation"
+                    if (rubika) {
+                        rubikaSendText(chatId, summary)
+                        rubikaSendMedia(chatId, audio, "🔊 فایل صوتی ترجمه‌شده")
+                    } else {
+                        sendText(chatId.toLong(), summary)
+                        sendTelegramMedia(chatId, audio, "🔊 فایل صوتی ترجمه‌شده")
+                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ ترجمه صوتی کامل شد.")
+                    }
+                }
                 result.startsWith("AUDIO_FROM:") -> {
                     val video = File(result.substringAfter("AUDIO_FROM:").trim())
                     if (!video.exists() || !video.isFile) throw IllegalStateException("ویدئوی اصلی برای استخراج صدا پیدا نشد.")

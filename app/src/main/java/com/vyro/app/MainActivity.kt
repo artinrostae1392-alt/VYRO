@@ -185,7 +185,7 @@ private fun migrateLegacyBotCode(context: Context, bots: List<SavedBot>) {
 
 @Composable
 private fun VyroApp() {
-    var dark by remember { mutableStateOf(true) }
+    var dark by remember { mutableStateOf(false) }
     var english by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     val bg = if (dark) DarkBg else Color(0xFFF4F6FC)
@@ -590,22 +590,36 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                                 synchronized(PythonExecutionLock) {
                                     if (!Python.isStarted()) Python.start(AndroidPlatform(context))
                                     Python.getInstance().getModule("downloader")
-                                        .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
+                                        .callAttr("detect_and_install_dependencies", source, installDir.absolutePath).toString()
                                 }
                             }.getOrElse { "بررسی وابستگی‌ها ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
                         }
                         val parsed = runCatching { org.json.JSONObject(result) }.getOrNull()
-                        val packages = parsed?.optJSONArray("packages")
-                        dependencyReport = if (parsed?.optBoolean("ok") == true && packages != null) {
-                            (0 until packages.length()).mapNotNull { packages.optJSONObject(it) }
-                                .joinToString("\n") { p ->
-                                    p.optString("name") + if (p.optBoolean("installed")) " · نصب‌شده" else " · نیازمند نصب"
-                                }.ifBlank { "کتابخانه خارجی شناسایی نشد." }
+                        val detected = parsed?.optJSONArray("detected")
+                        val installed = parsed?.optJSONArray("installed")
+                        val failed = parsed?.optJSONArray("failed")
+                        dependencyReport = if (parsed != null && detected != null) {
+                            buildString {
+                                append("کتابخانه‌های شناسایی‌شده: ")
+                                append((0 until detected.length()).joinToString(", ") { detected.optString(it) }.ifBlank { "ندارد" })
+                                append("\n\nنصب‌شده در این مرحله: ")
+                                append((0 until (installed?.length() ?: 0)).joinToString(", ") { installed!!.optString(it) }.ifBlank { "هیچ‌کدام" })
+                                if (failed != null && failed.length() > 0) {
+                                    append("\n\nموارد ناموفق:")
+                                    for (i in 0 until failed.length()) {
+                                        val item = failed.optJSONObject(i) ?: continue
+                                        append("\n• ").append(item.optString("package"))
+                                            .append(": ").append(item.optString("reason"))
+                                    }
+                                } else {
+                                    append("\n\nهمه وابستگی‌های قابل نصب بررسی شدند.")
+                                }
+                            }
                         } else parsed?.optString("error", result) ?: result
                         packageBusy = false
                     }
                 }, enabled = !packageBusy, modifier = Modifier.weight(1f)) {
-                    Text(if (en) "Scan imports" else "بررسی کد")
+                    Text(if (en) "Check & install" else "بررسی و نصب خودکار")
                 }
             }
             if (packageStatus.isNotBlank()) Text(packageStatus, color = muted, fontSize = 11.sp)

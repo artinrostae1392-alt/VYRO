@@ -5,12 +5,22 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class DailyUsagePoint(
+    val day: String,
+    val messages: Long,
+    val uniqueUsers: Int
+)
 
 data class BotUsageStats(
     val uniqueUsers: Long = 0,
     val active24h: Int = 0,
     val totalMessages: Long = 0,
-    val lastSeen: Long = 0
+    val lastSeen: Long = 0,
+    val daily: List<DailyUsagePoint> = emptyList()
 )
 
 object BotWorkspace {
@@ -92,11 +102,25 @@ object BotWorkspace {
         if (identity.isBlank()) return
         val key = hash(identity)
         val now = System.currentTimeMillis()
-        if (!users.has(key)) root.put("uniqueUsers", root.optLong("uniqueUsers", 0L) + 1L)
+        val isNewUser = !users.has(key)
+        if (isNewUser) root.put("uniqueUsers", root.optLong("uniqueUsers", 0L) + 1L)
         users.put(key, now)
         root.put("users", users)
         root.put("totalMessages", root.optLong("totalMessages", 0L) + 1L)
         root.put("lastSeen", now)
+        val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+        val days = root.optJSONObject("days") ?: JSONObject()
+        val day = days.optJSONObject(dayKey) ?: JSONObject()
+        day.put("messages", day.optLong("messages", 0L) + 1L)
+        val dailyUsers = day.optJSONObject("users") ?: JSONObject()
+        if (!dailyUsers.has(key)) {
+            dailyUsers.put(key, true)
+            day.put("uniqueUsers", dailyUsers.length())
+        }
+        if (isNewUser) day.put("newUsers", day.optInt("newUsers", 0) + 1)
+        day.put("users", dailyUsers)
+        days.put(dayKey, day)
+        root.put("days", days)
         val temp = File(dir, "analytics.json.tmp")
         runCatching {
             temp.writeText(root.toString(), Charsets.UTF_8)
@@ -121,11 +145,29 @@ object BotWorkspace {
             val key = keys.next()
             if (users.optLong(key, 0L) >= cutoff) active++
         }
+        val days = root.optJSONObject("days") ?: JSONObject()
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFormatter = SimpleDateFormat("EEE", Locale.getDefault())
+        val calendar = Calendar.getInstance()
+        calendar.add(Calendar.DAY_OF_YEAR, -13)
+        val daily = mutableListOf<DailyUsagePoint>()
+        repeat(14) {
+            val date = calendar.time
+            val key = formatter.format(date)
+            val day = days.optJSONObject(key) ?: JSONObject()
+            daily.add(DailyUsagePoint(
+                day = labelFormatter.format(date),
+                messages = day.optLong("messages", 0L),
+                uniqueUsers = day.optInt("uniqueUsers", 0)
+            ))
+            calendar.add(Calendar.DAY_OF_YEAR, 1)
+        }
         return BotUsageStats(
             uniqueUsers = root.optLong("uniqueUsers", users.length().toLong()),
             active24h = active,
             totalMessages = root.optLong("totalMessages", 0L),
-            lastSeen = root.optLong("lastSeen", 0L)
+            lastSeen = root.optLong("lastSeen", 0L),
+            daily = daily
         )
     }
 }

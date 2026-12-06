@@ -13,8 +13,8 @@ android {
         applicationId = "com.vyro.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.2.1"
+        versionCode = 9
+        versionName = "2.2.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -34,6 +34,7 @@ chaquopy {
             install("yt-dlp")
             install("aiohttp")
             install("gTTS")
+            install("edge-tts")
         }
     }
 }

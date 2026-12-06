@@ -328,6 +328,21 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
         }
         item {
+            val aggregateStats = bots.map { BotWorkspace.readStats(context, it.id) }
+            val aggregateDaily = (0 until 14).map { index ->
+                val label = aggregateStats.firstOrNull()?.daily?.getOrNull(index)?.day ?: ""
+                DailyUsagePoint(
+                    day = label,
+                    messages = aggregateStats.sumOf { it.daily.getOrNull(index)?.messages ?: 0L },
+                    uniqueUsers = aggregateStats.sumOf { it.daily.getOrNull(index)?.uniqueUsers ?: 0 }
+                )
+            }
+            TrendPanel(
+                title = if (en) "ALL BOTS • USAGE TREND" else "روند استفاده • مجموع همه ربات‌ها",
+                points = aggregateDaily, fg = fg, muted = muted, card = card, en = en
+            )
+        }
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (en) "CONNECTED BOTS" else "ربات‌های متصل", color = fg,
                     fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -421,6 +436,10 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "Counts are collected from messages received while this bot is running."
                         else "آمار از پیام‌هایی محاسبه می‌شود که هنگام روشن بودن همین ربات دریافت شده‌اند.",
                         color = muted, fontSize = 9.sp, lineHeight = 13.sp)
+                    TrendPanel(
+                        title = if (en) "THIS BOT • DAILY TREND" else "روند روزانه همین ربات",
+                        points = usage.daily, fg = fg, muted = muted, card = card, en = en
+                    )
                     Button(
                         onClick = { toggleBot(bot, activeSlot) },
                         modifier = Modifier.fillMaxWidth().height(58.dp),
@@ -518,6 +537,83 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 "VYRO can run up to two bots simultaneously. Background execution still depends on Android battery settings and network availability."
                 else "VYRO می‌تواند حداکثر دو ربات را هم‌زمان اجرا کند. اجرای پس‌زمینه همچنان به محدودیت باتری اندروید و اتصال اینترنت وابسته است.",
                 color = muted, fontSize = 10.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun TrendPanel(
+    title: String,
+    points: List<DailyUsagePoint>,
+    fg: Color,
+    muted: Color,
+    card: Color,
+    en: Boolean
+) {
+    val previous = points.take(7).sumOf { it.messages }
+    val current = points.drop(7).take(7).sumOf { it.messages }
+    val change = when {
+        previous == 0L && current > 0L -> if (en) "New activity" else "شروع فعالیت"
+        previous == 0L -> if (en) "No comparison yet" else "داده کافی نیست"
+        current > previous -> "↑ \${(current - previous) * 100L / previous}%"
+        current < previous -> "↓ \${(previous - current) * 100L / previous}%"
+        else -> if (en) "→ 0% stable" else "→ بدون تغییر"
+    }
+    val trendColor = when {
+        previous == 0L && current > previous -> Color(0xFF168D72)
+        current > previous -> Color(0xFF168D72)
+        current < previous -> Color(0xFFD05A63)
+        else -> muted
+    }
+    val maxValue = (points.maxOfOrNull { it.messages } ?: 0L).coerceAtLeast(1L)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = card),
+        shape = RoundedCornerShape(17.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Surface(color = trendColor.copy(alpha = .12f), shape = RoundedCornerShape(9.dp)) {
+                    Text(change, color = trendColor, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                }
+            }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.fillMaxWidth().height(78.dp)) {
+                points.forEachIndexed { index, point ->
+                    Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                            val fraction = (point.messages.toFloat() / maxValue.toFloat()).coerceIn(0.035f, 1f)
+                            Box(
+                                Modifier.fillMaxWidth().fillMaxHeight(fraction)
+                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                    .background(if (index < 7) Color(0xFF35C9C2) else Purple)
+                            )
+                        }
+                        if (index % 2 == 0 || index == points.lastIndex) {
+                            Text(point.day.take(2), color = muted, fontSize = 8.sp)
+                        } else Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Text(if (en) "PREVIOUS 7 DAYS" else "۷ روز قبل", color = muted, fontSize = 8.sp)
+                    Text(previous.toString(), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(if (en) "LATEST 7 DAYS" else "۷ روز اخیر", color = muted, fontSize = 8.sp)
+                    Text(current.toString(), color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text(
+                if (en) "Based on incoming messages; historical days before analytics was enabled are not available."
+                else "مبنای نمودار پیام‌های دریافتی است؛ روزهای قبل از فعال شدن آمار، سابقه‌ای ندارند.",
+                color = muted, fontSize = 8.sp, lineHeight = 12.sp
+            )
         }
     }
 }

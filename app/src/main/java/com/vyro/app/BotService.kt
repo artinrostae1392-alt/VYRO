@@ -278,7 +278,7 @@ open class BotService : Service() {
             if (!accountWorkDir.exists() && !accountWorkDir.mkdirs()) throw IllegalStateException("ساخت پوشه اختصاصی ممکن نشد.")
             synchronized(PythonExecutionLock) {
                 Python.getInstance().getModule("downloader")
-                    .callAttr("run_custom_file", source, filePath, accountWorkDir.absolutePath, token, "telegram", chatId).toString()
+                    .callAttr("run_custom_file", source, filePath, accountWorkDir.absolutePath, token, platform, chatId).toString()
             }
         } catch (e: Exception) {
             log("خطای پردازش فایل ورودی", e.message ?: e.javaClass.simpleName)
@@ -315,6 +315,53 @@ open class BotService : Service() {
         return output
     }
 
+    private fun findRubikaFileId(value: Any?): String? {
+        return when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    if (key.equals("file_id", true) || key.equals("fileId", true)) {
+                        val id = child?.toString().orEmpty()
+                        if (id.isNotBlank() && id != "null") return id
+                    }
+                    val nested = findRubikaFileId(child)
+                    if (nested != null) return nested
+                }
+                null
+            }
+            is org.json.JSONArray -> {
+                for (i in 0 until value.length()) {
+                    val nested = findRubikaFileId(value.opt(i))
+                    if (nested != null) return nested
+                }
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun downloadRubikaFile(fileId: String): File {
+        val root = rubikaCall("getFile", JSONObject().put("file_id", fileId))
+        val data = root.optJSONObject("data") ?: root
+        val downloadUrl = data.optString("download_url", data.optString("url", ""))
+        if (downloadUrl.isBlank()) throw IllegalStateException("آدرس دانلود فایل از روبیکا دریافت نشد.")
+        val bytes = client.newCall(Request.Builder().url(downloadUrl).get().build()).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("دریافت فایل روبیکا ناموفق بود؛ HTTP " + response.code)
+            val body = response.body ?: throw IllegalStateException("فایل روبیکا خالی است.")
+            if (body.contentLength() > 20L * 1024 * 1024) throw IllegalStateException("حجم فایل ورودی بیشتر از ۲۰ مگابایت است.")
+            body.bytes().also { if (it.size > 20 * 1024 * 1024) throw IllegalStateException("حجم فایل ورودی بیشتر از ۲۰ مگابایت است.") }
+        }
+        val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val dir = File(filesDir, "bot_accounts/$safeAccountFolder/incoming")
+        if (!dir.exists()) dir.mkdirs()
+        val fileName = data.optString("file_name", "rubika_" + System.currentTimeMillis() + ".bin")
+        val ext = fileName.substringAfterLast('.', "bin").take(8).ifBlank { "bin" }
+        val output = File(dir, "incoming_" + System.currentTimeMillis() + "." + ext)
+        output.writeBytes(bytes)
+        return output
+    }
     private fun getCustomTargetChannel(rubika: Boolean): String {
         val fallback = if (rubika) "@BL_MINECRAFT" else ""
         val configured = runCustomHandler("__VYRO_GET_CHANNEL__", fallback, rubika)
@@ -763,16 +810,22 @@ open class BotService : Service() {
                     val message = update.optJSONObject("new_message") ?: continue
                     val chatId = message.optString("chat_id", update.optString("chat_id", ""))
                     if (chatId.isBlank()) continue
-                    val text = message.optString("text", "").trim()
-                    // Media-only updates are currently unsupported; skip them explicitly.
-                    if (text.isBlank()) continue
+                    val text = message.optString("text", message.optString("caption", "")).trim()
                     val rawId = message.optString("message_id",
                         update.optString("update_id", update.toString()))
                     val messageId = chatId + ":" + rawId
                     if (messageId in persisted || messageId in processedRubikaMessageIds) continue
-                    log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text)
+                    val incomingFileId = findRubikaFileId(message)
+                    log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text.ifBlank { "[فایل دریافتی]" })
                     try {
-                        val result = runCustomHandler(text, chatId, true)
+                        val result = if (incomingFileId != null) {
+                            val incoming = downloadRubikaFile(incomingFileId)
+                            runCustomFile(incoming.absolutePath, chatId)
+                        } else if (text.isNotBlank()) {
+                            runCustomHandler(text, chatId, true)
+                        } else {
+                            "TEXT:پیام خالی یا نوع رسانه پشتیبانی‌نشده است."
+                        }
                         val sent = dispatchCustomResult(chatId, text, result, true)
                         if (!sent) throw IllegalStateException("ارسال پاسخ پیام ناموفق بود؛ پیام برای تلاش دوباره نگه داشته شد.")
                         if (result.startsWith("POST_FILE:") || result.startsWith("POST_TEXT:")) {

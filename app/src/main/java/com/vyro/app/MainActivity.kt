@@ -232,9 +232,10 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var busy by remember { mutableStateOf(false) }
     var serviceRevision by remember { mutableIntStateOf(0) }
     val servicePrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
+
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
-        while (true) { delay(1200); serviceRevision++ }
+        while (true) { delay(1000); serviceRevision++ }
     }
 
     fun persist(updated: List<SavedBot>) {
@@ -242,101 +243,107 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         scope.launch { withContext(Dispatchers.IO) { BotVault.save(context, updated) } }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    fun toggleBot(bot: SavedBot, activeSlot: Int?) {
+        if (activeSlot != null) {
+            val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
+                else Intent(context, BotServiceSecondary::class.java)
+            context.stopService(serviceIntent)
+            servicePrefs.edit().putBoolean("service_active_$activeSlot", false)
+                .putBoolean("service_running_$activeSlot", false).apply()
+        } else {
+            val freeSlot = (0..1).firstOrNull { !servicePrefs.getBoolean("service_active_$it", false) }
+            if (freeSlot == null) {
+                status = if (en) "Both bot slots are in use." else "هر دو جایگاه اجرای ربات اشغال است."
+                return
+            }
+            val serviceIntent = if (freeSlot == 0) Intent(context, BotService::class.java)
+                else Intent(context, BotServiceSecondary::class.java)
+            servicePrefs.edit().putString("slot_account_id_$freeSlot", bot.id)
+                .putString("slot_platform_$freeSlot", bot.platform)
+                .putString("service_account_name_$freeSlot", bot.name)
+                .putBoolean("service_active_$freeSlot", true)
+                .putBoolean("service_running_$freeSlot", false).apply()
+            serviceIntent.putExtra("account_id", bot.id).putExtra("token", bot.token)
+                .putExtra("platform", bot.platform).putExtra("account_name", bot.name)
+            runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
+                .onFailure {
+                    servicePrefs.edit().putBoolean("service_active_$freeSlot", false).apply()
+                    status = it.message ?: "راه‌اندازی سرویس ناموفق بود."
+                }
+        }
+        serviceRevision++
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(padding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VyroLogo()
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("VYRO", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                    Text(if (en) "BOT WORKSPACE" else "مدیریت و ساخت ربات", color = muted, fontSize = 10.sp)
+                    Text("VYRO", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text(if (en) "BOT CONTROL CENTER" else "مرکز کنترل ربات‌ها", color = muted, fontSize = 11.sp)
                 }
-                Surface(shape = CircleShape, color = card) {
-                    Icon(Icons.Filled.SmartToy, null, tint = Teal, modifier = Modifier.padding(12.dp).size(21.dp))
+                Surface(shape = RoundedCornerShape(14.dp), color = card) {
+                    Text("2.2.2", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF6555E8), Color(0xFF258EAA))))
-                .padding(19.dp)) {
-                Text(if (en) "BUILD A BOT" else "رباتت را بساز",
-                    color = Color.White.copy(alpha = .8f), fontSize = 10.sp, letterSpacing = 1.4.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(if (en) "Everything starts here." else "همه‌چیز از همین‌جا شروع می‌شود.",
-                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(if (en) "Connect a Telegram or Rubika bot below." else "ربات تلگرام یا روبیکا را از همین بخش متصل کن.",
-                    color = Color.White.copy(alpha = .9f), fontSize = 12.sp)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF5546D8), Color(0xFF177F91), Color(0xFF243E72))))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text(if (en) "YOUR AUTOMATION SPACE" else "فضای مدیریت و اتوماسیون تو",
+                    color = Color.White.copy(alpha = .78f), fontSize = 10.sp, letterSpacing = 1.5.sp)
+                Text(if (en) "All bots. One control panel." else "تمام ربات‌ها، یک پنل کنترل.",
+                    color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (en) "Manage scripts, templates and live status separately for every bot."
+                    else "کدها، قالب‌ها و وضعیت اجرای هر ربات را جداگانه مدیریت کن.",
+                    color = Color.White.copy(alpha = .9f), fontSize = 12.sp, lineHeight = 18.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val runningCount = (0..1).count { slot ->
+                        servicePrefs.getBoolean("service_active_$slot", false) &&
+                            servicePrefs.getBoolean("service_running_$slot", false)
+                    }
+                    Surface(color = Color.White.copy(alpha = .16f), shape = RoundedCornerShape(12.dp)) {
+                        Text(if (en) "$runningCount running" else "$runningCount در حال اجرا",
+                            color = Color.White, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(color = Color.White.copy(alpha = .16f), shape = RoundedCornerShape(12.dp)) {
+                        Text(if (en) "${bots.size} connected" else "${bots.size} ربات متصل",
+                            color = Color.White, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Add, tint = Purple, contentDescription = null)
-                        Spacer(Modifier.width(7.dp))
-                        Text(if (en) "Create / connect bot" else "ساخت و اتصال ربات",
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (en) "CONNECTED BOTS" else "ربات‌های متصل", color = fg,
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Text(if (en) "UP TO 2 ACTIVE" else "حداکثر ۲ ربات هم‌زمان",
+                    color = muted, fontSize = 9.sp)
+            }
+        }
+        if (bots.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(if (en) "No bot connected" else "هنوز رباتی متصل نشده است",
                             color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(if (en) "Connect your first Telegram or Rubika bot using the form below."
+                            else "از فرم پایین اولین ربات تلگرام یا روبیکایت را متصل کن.",
+                            color = muted, fontSize = 12.sp)
                     }
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (en) Color(0xFF252D43) else Color(0xFF252D43)).padding(4.dp)) {
-                        listOf("telegram" to "Telegram", "rubika" to "Rubika").forEach { (id, label) ->
-                            val active = platform == id
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                .background(if (active) Purple else Color.Transparent)
-                                .clickable { platform = id }.padding(vertical = 11.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text(if (en) label else if (id == "telegram") "تلگرام" else "روبیکا",
-                                    color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
-                        singleLine = true, label = { Text(if (en) "Bot name (optional)" else "نام ربات (اختیاری)") })
-                    OutlinedTextField(value = token, onValueChange = { token = it.trim() },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        label = { Text(if (en) "Bot token" else "توکن ربات") })
-                    Button(onClick = {
-                        if (token.isBlank()) status = if (en) "Enter the bot token." else "توکن ربات را وارد کن."
-                        else {
-                            busy = true
-                            status = if (en) "Verifying token…" else "در حال بررسی توکن…"
-                            val currentToken = token
-                            val currentName = name
-                            val currentPlatform = platform
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching { BotApi.verify(currentPlatform, currentToken) }
-                                }
-                                result.onSuccess { identity ->
-                                    val saved = SavedBot(UUID.randomUUID().toString(), currentPlatform,
-                                        currentName.ifBlank { identity.displayName }, identity.username,
-                                        currentToken, "", false)
-                                    val updated = bots.filterNot { it.platform == currentPlatform && it.token == currentToken } + saved
-                                    persist(updated)
-                                    token = ""; name = ""
-                                    status = if (en) "Bot verified and saved." else "ربات تأیید و ذخیره شد."
-                                }.onFailure { status = it.message ?: (if (en) "Connection failed." else "اتصال ناموفق بود.") }
-                                busy = false
-                            }
-                        }
-                    }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                        Text(if (busy) (if (en) "Please wait…" else "لطفاً صبر کن…")
-                            else if (en) "Verify & add bot" else "بررسی و افزودن ربات")
-                    }
-                    if (status.isNotBlank()) Text(status, color = muted, fontSize = 12.sp)
                 }
-            }
-        }
-        item {
-            Text(if (en) "YOUR BOTS · ${bots.size}" else "ربات‌های تو · ${bots.size}",
-                color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        }
-        if (bots.isEmpty()) item {
-            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(17.dp)) {
-                Text(if (en) "No bots added yet." else "هنوز رباتی اضافه نکرده‌ای.",
-                    color = muted, modifier = Modifier.padding(16.dp), fontSize = 12.sp)
             }
         }
         items(bots, key = { it.id }) { bot ->
@@ -345,89 +352,156 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     servicePrefs.getBoolean("service_active_$it", false)
             }
             val isRunning = activeSlot != null && servicePrefs.getBoolean("service_running_$activeSlot", false)
-            val revisionForRecomposition = serviceRevision
-            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val detail = if (activeSlot != null) servicePrefs.getString("bot_status_detail_$activeSlot", "").orEmpty() else ""
+            val isActive = activeSlot != null
+            Card(
+                colors = CardDefaults.cardColors(containerColor = card),
+                shape = RoundedCornerShape(22.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(Purple.copy(alpha = .14f)),
-                            contentAlignment = Alignment.Center) { Icon(Icons.Filled.SmartToy, null, tint = Purple) }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(bot.name, color = fg, fontWeight = FontWeight.Bold)
-                            Text("${if (bot.platform == "telegram") "Telegram" else "Rubika"} · ${if (bot.username.isNotBlank()) "@${bot.username}" else "Bot"}",
-                                color = muted, fontSize = 11.sp)
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Purple.copy(alpha = .13f)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.SmartToy, null, tint = Purple, modifier = Modifier.size(25.dp))
                         }
-                        Button(onClick = {
-                            if (activeSlot != null) {
-                                val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
-                                    else Intent(context, BotServiceSecondary::class.java)
-                                context.stopService(serviceIntent)
-                                servicePrefs.edit().putBoolean("service_active_$activeSlot", false)
-                                    .putBoolean("service_running_$activeSlot", false).apply()
-                            } else {
-                                val freeSlot = (0..1).firstOrNull { !servicePrefs.getBoolean("service_active_$it", false) }
-                                if (freeSlot == null) {
-                                    status = if (en) "Both service slots are busy." else "هر دو جایگاه اجرای ربات اشغال است."
-                                } else {
-                                    val serviceIntent = if (freeSlot == 0) Intent(context, BotService::class.java)
-                                        else Intent(context, BotServiceSecondary::class.java)
-                                    servicePrefs.edit().putString("slot_account_id_$freeSlot", bot.id)
-                                        .putString("slot_platform_$freeSlot", bot.platform)
-                                        .putString("service_account_name_$freeSlot", bot.name)
-                                        .putBoolean("service_active_$freeSlot", true)
-                                        .putBoolean("service_running_$freeSlot", false).apply()
-                                    serviceIntent.putExtra("account_id", bot.id).putExtra("token", bot.token)
-                                        .putExtra("platform", bot.platform).putExtra("account_name", bot.name)
-                                    runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
-                                        .onFailure {
-                                            servicePrefs.edit().putBoolean("service_active_$freeSlot", false).apply()
-                                            status = it.message ?: "راه‌اندازی سرویس ناموفق بود."
-                                        }
-                                }
-                            }
-                            serviceRevision++
-                        }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(11.dp)) {
-                            Text(if (isRunning) (if (en) "Stop" else "خاموش")
-                                else if (en) "Start" else "روشن", fontSize = 11.sp)
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(bot.name, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("${if (bot.platform == "telegram") "TELEGRAM" else "RUBIKA"}  •  ${if (bot.username.isNotBlank()) "@${bot.username}" else "BOT"}",
+                                color = muted, fontSize = 10.sp)
+                        }
+                        Surface(color = if (isRunning) Color(0xFFDCF7EA) else if (isActive) Color(0xFFFFF0D8) else Color(0xFFE9ECF4),
+                            shape = RoundedCornerShape(20.dp)) {
+                            Text(
+                                if (isRunning) (if (en) "ONLINE" else "آنلاین")
+                                else if (isActive) (if (en) "CONNECTING" else "در حال اتصال")
+                                else (if (en) "OFFLINE" else "خاموش"),
+                                color = if (isRunning) Color(0xFF16764B) else if (isActive) Color(0xFF986313) else Color(0xFF657087),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                fontSize = 9.sp, fontWeight = FontWeight.Bold
+                            )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.PowerSettingsNew, null, tint = if (activeSlot != null) Teal else muted,
-                            modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(if (revisionForRecomposition >= 0) {
-                            if (en) when { isRunning -> "Connected and polling"; activeSlot != null -> "Starting…"; else -> "Stopped" }
-                            else when { isRunning -> "متصل و در حال دریافت پیام"; activeSlot != null -> "در حال اتصال…"; else -> "خاموش" }
-                        } else "",
-                            color = muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            if (activeSlot != null) {
-                                val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
-                                    else Intent(context, BotServiceSecondary::class.java)
-                                context.stopService(serviceIntent)
-                                servicePrefs.edit().putBoolean("service_active_$activeSlot", false)
-                                    .putBoolean("service_running_$activeSlot", false).apply()
-                            }
-                            val codeMap = runCatching {
-                                org.json.JSONObject(servicePrefs.getString("account_custom_codes", "{}") ?: "{}")
-                            }.getOrElse { org.json.JSONObject() }
-                            codeMap.remove(bot.id)
-                            servicePrefs.edit().putString("account_custom_codes", codeMap.toString()).apply()
-                            persist(bots.filterNot { it.id == bot.id })
-                        }) {
-                            Icon(Icons.Filled.Delete, null, tint = Color(0xFFE36B78), modifier = Modifier.size(16.dp))
-                            Text(if (en) "Remove" else "حذف", color = Color(0xFFE36B78))
-                        }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                            .background(if (isRunning) Color(0xFFE5F7EF) else Color(0xFFF0F1F7))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.PowerSettingsNew, null,
+                            tint = if (isRunning) Color(0xFF15945D) else muted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (detail.isNotBlank()) detail.take(100)
+                            else if (isRunning) (if (en) "Connected and listening for messages" else "متصل و آماده دریافت پیام")
+                            else if (isActive) (if (en) "Starting service…" else "سرویس در حال راه‌اندازی است…")
+                            else (if (en) "Bot is stopped" else "ربات در حال حاضر اجرا نمی‌شود"),
+                            color = if (isRunning) Color(0xFF16764B) else muted,
+                            fontSize = 11.sp, modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Button(
+                        onClick = { toggleBot(bot, activeSlot) },
+                        modifier = Modifier.fillMaxWidth().height(58.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isActive) Color(0xFFD94D62) else Color(0xFF168D72)
+                        )
+                    ) {
+                        Icon(Icons.Filled.PowerSettingsNew, null, modifier = Modifier.size(23.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (isActive) (if (en) "STOP THIS BOT" else "خاموش کردن این ربات")
+                            else (if (en) "START THIS BOT" else "روشن کردن این ربات"),
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
+                                val scripts = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
+                                    .getOrElse { org.json.JSONObject() }
+                                scripts.remove(bot.id)
+                                prefs.edit().putString("account_custom_codes", scripts.toString()).apply()
+                                if (activeSlot != null) toggleBot(bot, activeSlot)
+                                persist(bots.filterNot { it.id == bot.id })
+                            },
+                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)
+                        ) { Text(if (en) "Remove bot" else "حذف ربات", color = Color(0xFFD94D62)) }
+                        OutlinedButton(
+                            onClick = { status = if (en) "Open the Code tab to edit this bot's script." else "برای ویرایش کد این ربات، وارد بخش کدنویسی شو." },
+                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)
+                        ) { Text(if (en) "Manage code" else "مدیریت کد", color = Purple) }
                     }
                 }
             }
         }
         item {
+            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (en) "CONNECT A NEW BOT" else "اتصال ربات جدید",
+                        color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF252D43)).padding(4.dp)) {
+                        listOf("telegram" to "Telegram", "rubika" to "Rubika").forEach { (id, label) ->
+                            val active = platform == id
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(if (active) Purple else Color.Transparent)
+                                .clickable { platform = id }.padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text(if (en) label else if (id == "telegram") "تلگرام" else "روبیکا",
+                                    color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text(if (en) "Bot name (optional)" else "نام دلخواه ربات (اختیاری)") })
+                    OutlinedTextField(value = token, onValueChange = { token = it.trim() },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(if (en) "Bot token" else "توکن ربات") })
+                    Button(
+                        onClick = {
+                            if (token.isBlank()) status = if (en) "Enter a bot token." else "توکن ربات را وارد کن."
+                            else {
+                                busy = true
+                                status = if (en) "Verifying token…" else "در حال بررسی توکن…"
+                                val currentToken = token
+                                val currentName = name
+                                val currentPlatform = platform
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { BotApi.verify(currentPlatform, currentToken) }
+                                    }
+                                    result.onSuccess { identity ->
+                                        val savedBot = SavedBot(UUID.randomUUID().toString(), currentPlatform,
+                                            currentName.ifBlank { identity.displayName }, identity.username,
+                                            currentToken, "", false)
+                                        persist(bots.filterNot { it.platform == currentPlatform && it.token == currentToken } + savedBot)
+                                        token = ""; name = ""
+                                        status = if (en) "Bot verified and saved." else "ربات تأیید و ذخیره شد."
+                                    }.onFailure { status = it.message ?: (if (en) "Connection failed." else "اتصال ناموفق بود.") }
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (busy) (if (en) "VERIFYING…" else "در حال بررسی…")
+                            else if (en) "VERIFY & ADD BOT" else "بررسی و افزودن ربات",
+                            fontWeight = FontWeight.Bold)
+                    }
+                    if (status.isNotBlank()) Text(status, color = muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item {
             Text(if (en)
-                "VYRO runs up to two bots in foreground services. Android battery controls and network availability can still interrupt background work."
-                else "VYRO می‌تواند هم‌زمان دو ربات را با سرویس پس‌زمینه اجرا کند. محدودیت باتری اندروید و قطع اینترنت ممکن است اجرای طولانی‌مدت را متوقف کند.",
-                color = muted, fontSize = 11.sp, lineHeight = 17.sp)
+                "VYRO can run up to two bots simultaneously. Background execution still depends on Android battery settings and network availability."
+                else "VYRO می‌تواند حداکثر دو ربات را هم‌زمان اجرا کند. اجرای پس‌زمینه همچنان به محدودیت باتری اندروید و اتصال اینترنت وابسته است.",
+                color = muted, fontSize = 10.sp, lineHeight = 16.sp)
         }
     }
 }
@@ -446,6 +520,20 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var packageBusy by remember { mutableStateOf(false) }
     var dependencyReport by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val importCode = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val imported = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("خواندن فایل انتخاب‌شده ممکن نشد.")
+                require(imported.length <= 128_000) { "حجم کد بیشتر از ۱۲۸ کیلوبایت است." }
+                source = imported
+                saved = false
+                val target = bots.firstOrNull { it.id == selectedId }
+                status = "کد فایل برای «${target?.name ?: "ربات انتخاب‌شده"}» وارد شد؛ برای اعمال، ذخیره کد را بزن."
+            }.onFailure { status = "وارد کردن کد ناموفق بود: " + (it.message ?: "خطای نامشخص") }
+        }
+    }
+
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
@@ -456,113 +544,167 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 .getOrElse { org.json.JSONObject() }
             source = map.optString(selectedId, "")
             saved = false
+            status = ""
+            dependencyReport = ""
         } else source = ""
     }
-    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (en) "Bot code" else "کدنویسی ربات", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (en) "Each bot has its own Python script. Saved code is executed by its bot service."
-            else "هر ربات کد Python مستقل خودش را دارد. کد ذخیره‌شده هنگام دریافت پیام توسط سرویس همان ربات اجرا می‌شود.",
-            color = muted, fontSize = 12.sp)
+    val selectedBot = bots.firstOrNull { it.id == selectedId }
+
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (en) "BOT WORKSHOP" else "کارگاه کدنویسی ربات",
+            color = fg, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        Text(if (en) "Choose a bot first. Every script and installed package belongs only to that bot."
+            else "اول ربات مقصد را انتخاب کن. هر کد و کتابخانه فقط متعلق به همان ربات خواهد بود.",
+            color = muted, fontSize = 12.sp, lineHeight = 17.sp)
+
         if (bots.isEmpty()) {
-            Text(if (en) "Add a bot on Home first." else "ابتدا از صفحه خانه یک ربات اضافه کن.", color = muted)
+            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(18.dp)) {
+                Text(if (en) "Connect a bot on Home first." else "ابتدا از صفحه خانه یک ربات متصل کن.",
+                    color = muted, modifier = Modifier.padding(18.dp))
+            }
         } else {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(card).padding(5.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                bots.forEach { bot ->
-                    val active = selectedId == bot.id
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .background(if (active) Purple else Color.Transparent)
-                        .clickable { selectedId = bot.id }.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text(bot.name.take(12), color = if (active) Color.White else fg, fontSize = 11.sp)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202B48)),
+                shape = RoundedCornerShape(22.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (en) "1 · SELECT TARGET BOT" else "۱ · انتخاب ربات مقصد",
+                        color = Color(0xFFB8C5FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    bots.forEach { bot ->
+                        val active = selectedId == bot.id
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                .background(if (active) Color(0xFF5146B8) else Color.White.copy(alpha = .07f))
+                                .clickable { selectedId = bot.id }.padding(11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.SmartToy, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(bot.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("${if (bot.platform == "telegram") "Telegram" else "Rubika"} • ${if (bot.username.isNotBlank()) "@${bot.username}" else "ربات"}",
+                                    color = Color.White.copy(alpha = .7f), fontSize = 10.sp)
+                            }
+                            if (active) Text(if (en) "SELECTED" else "انتخاب شده",
+                                color = Color(0xFFD8D4FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-            Text(if (en) "Load a working starter template" else "بارگذاری قالب آماده", color = fg, fontWeight = FontWeight.SemiBold)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = card),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (en) "BOT TEMPLATES" else "قالب‌های آماده ربات",
+
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F1FF)),
+                shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (en) "CURRENT SCRIPT TARGET" else "مقصد فعلی کد",
+                        color = Color(0xFF4D6593), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(selectedBot?.name ?: "—", color = Color(0xFF172D54),
+                        fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("${if (selectedBot?.platform == "telegram") "TELEGRAM" else "RUBIKA"}  •  ${if (selectedBot?.username?.isNotBlank() == true) "@${selectedBot.username}" else "BOT"}",
+                        color = Color(0xFF4D6593), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (en) "Imported code, templates and the Save button below all target this bot only."
+                        else "فایل واردشده، قالب انتخابی و دکمه ذخیره پایین، همگی فقط برای همین ربات هستند.",
+                        color = Color(0xFF4D6593), fontSize = 10.sp, lineHeight = 15.sp)
+                }
+            }
+
+            Text(if (en) "2 · IMPORT OR CHOOSE A TEMPLATE" else "۲ · وارد کردن کد یا انتخاب قالب",
+                color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { importCode.launch(arrayOf("text/*", "application/octet-stream", "application/x-python")) },
+                    modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(13.dp)) {
+                    Icon(Icons.Filled.Folder, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (en) "Import .py file" else "ورود فایل کد")
+                }
+                OutlinedButton(onClick = {
+                    source = ""; saved = false
+                    status = if (en) "Blank editor ready for ${selectedBot?.name}." else "ویرایشگر خالی برای «${selectedBot?.name}» آماده شد."
+                }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(13.dp)) {
+                    Text(if (en) "New script" else "کد جدید")
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(if (en) "READY-MADE TEMPLATES" else "قالب‌های آماده",
                         color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text(if (en) "Templates are loaded only into the selected bot."
-                        else "قالب فقط برای ربات انتخاب‌شده بارگذاری می‌شود؛ ربات‌های دیگر تغییر نمی‌کنند.",
+                    Text(if (en) "Loading a template replaces the editor contents for the selected bot."
+                        else "با انتخاب قالب، محتوای ویرایشگر برای ربات انتخاب‌شده جایگزین می‌شود.",
                         color = muted, fontSize = 10.sp)
                     val templateRows = listOf(
-                        listOf(
-                            "custom_reply_keyboard.py" to (if (en) "Auto reply" else "پاسخ خودکار"),
-                            "scheduled_publisher.py" to (if (en) "Scheduler" else "زمان‌بندی"),
-                            "minecraft_auto_poster.py" to (if (en) "Minecraft" else "ماینکرفت")
-                        ),
-                        listOf(
-                            "instagram_downloader.py" to (if (en) "Instagram downloader" else "دانلودر اینستاگرام"),
-                            "voice_maker.py" to (if (en) "Voice maker" else "ویس‌ساز")
-                        )
+                        listOf("custom_reply_keyboard.py" to "پاسخ خودکار", "scheduled_publisher.py" to "زمان‌بندی"),
+                        listOf("minecraft_auto_poster.py" to "ماینکرفت", "instagram_downloader.py" to "دانلودر اینستاگرام"),
+                        listOf("voice_maker.py" to "VoiceMaker")
                     )
                     templateRows.forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { (file, label) ->
                                 OutlinedButton(
                                     onClick = {
                                         runCatching {
                                             source = context.assets.open(file).bufferedReader().use { it.readText() }
                                             saved = false
-                                            status = if (en) "Loaded for ${bots.firstOrNull { it.id == selectedId }?.name ?: "selected bot"}. Save to activate."
-                                                else "قالب برای ربات انتخاب‌شده بارگذاری شد؛ برای فعال‌شدن ذخیره‌اش کن."
+                                            status = "قالب «$label» برای «${selectedBot?.name}» بارگذاری شد؛ هنوز ذخیره نشده است."
                                         }.onFailure { status = it.message ?: "قالب پیدا نشد." }
                                     },
                                     modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
                                     shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(label, fontSize = 10.sp, maxLines = 2, lineHeight = 12.sp)
-                                }
+                                ) { Text(label, fontSize = 10.sp, maxLines = 2, lineHeight = 13.sp) }
                             }
-                            if (row.size == 2) Spacer(Modifier.weight(1f))
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
-            OutlinedTextField(value = source, onValueChange = { source = it; saved = false },
-                modifier = Modifier.fillMaxWidth().height(280.dp), placeholder = {
-                    Text(if (en) "# Python bot handler" else "# کد Python ربات")
-                }, textStyle = MaterialTheme.typography.bodySmall.copy(
+
+            Text(if (en) "3 · EDIT SCRIPT — ${selectedBot?.name}" else "۳ · ویرایش کد برای «${selectedBot?.name}»",
+                color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = source, onValueChange = { source = it; saved = false },
+                modifier = Modifier.fillMaxWidth().height(300.dp),
+                placeholder = { Text(if (en) "# Python bot handler" else "# کد Python ربات") },
+                textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                shape = RoundedCornerShape(15.dp))
-            Button(onClick = {
-                if (selectedId.isBlank()) status = if (en) "Select a bot." else "یک ربات انتخاب کن."
-                else if (source.length > 128_000) status = if (en) "Script is too large (128 KB max)." else "حجم کد بیشتر از ۱۲۸ کیلوبایت است."
-                else {
-                    val map = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
-                        .getOrElse { org.json.JSONObject() }
-                    map.put(selectedId, source)
-                    prefs.edit().putString("account_custom_codes", map.toString()).apply()
-                    saved = true
-                    status = if (en) "Saved for this bot." else "کد برای همین ربات ذخیره شد."
-                }
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (saved) (if (en) "Saved" else "ذخیره شد") else if (en) "Save bot code" else "ذخیره کد ربات")
+                shape = RoundedCornerShape(15.dp)
+            )
+            Button(
+                onClick = {
+                    if (selectedId.isBlank()) status = "یک ربات مقصد انتخاب کن."
+                    else if (source.length > 128_000) status = "حجم کد بیشتر از ۱۲۸ کیلوبایت است."
+                    else {
+                        val map = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
+                            .getOrElse { org.json.JSONObject() }
+                        map.put(selectedId, source)
+                        prefs.edit().putString("account_custom_codes", map.toString()).apply()
+                        saved = true
+                        status = "کد با موفقیت برای «${selectedBot?.name}» ذخیره شد."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(if (saved) "ذخیره شد برای ${selectedBot?.name}" else "ذخیره کد برای ${selectedBot?.name}",
+                    fontWeight = FontWeight.Bold)
             }
-            if (status.isNotBlank()) Text(status, color = muted, fontSize = 11.sp)
-            Text(if (en) "Python libraries" else "مدیریت کتابخانه‌های Python",
-                color = fg, fontWeight = FontWeight.SemiBold)
+            if (status.isNotBlank()) Text(status, color = if (saved) Color(0xFF16865C) else muted, fontSize = 11.sp)
+
+            Text(if (en) "4 · PYTHON LIBRARIES" else "۴ · کتابخانه‌های Python",
+                color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(value = packageName, onValueChange = { packageName = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(if (en) "Package name (e.g. requests)" else "نام کتابخانه (مثلاً requests)") })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    if (selectedId.isBlank() || !packageName.matches(Regex("[A-Za-z0-9_.-]{1,80}"))) {
-                        packageStatus = if (en) "Enter a valid package name." else "نام کتابخانه معتبر نیست."
+                    if (!packageName.matches(Regex("[A-Za-z0-9_.-]{1,80}"))) {
+                        packageStatus = "نام کتابخانه معتبر نیست."
                     } else {
                         packageBusy = true
-                        packageStatus = if (en) "Installing from PyPI…" else "در حال دریافت از PyPI…"
                         val chosenPackage = packageName.trim()
                         val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
                         val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
+                            packageStatus = withContext(Dispatchers.IO) {
                                 runCatching {
                                     synchronized(PythonExecutionLock) {
                                         if (!Python.isStarted()) Python.start(AndroidPlatform(context))
@@ -571,21 +713,18 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                                     }
                                 }.getOrElse { "نصب ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
                             }
-                            packageStatus = result
                             packageBusy = false
                         }
                     }
-                }, enabled = !packageBusy, modifier = Modifier.weight(1f)) {
-                    Text(if (packageBusy) (if (en) "Installing…" else "در حال نصب…")
-                        else if (en) "Install" else "نصب")
+                }, enabled = !packageBusy, modifier = Modifier.weight(1f).height(46.dp)) {
+                    Text(if (packageBusy) "در حال نصب…" else "نصب کتابخانه")
                 }
                 OutlinedButton(onClick = {
-                    if (selectedId.isBlank()) return@OutlinedButton
+                    packageBusy = true
                     val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
                     val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
-                    packageBusy = true
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) {
+                        packageStatus = withContext(Dispatchers.IO) {
                             runCatching {
                                 synchronized(PythonExecutionLock) {
                                     if (!Python.isStarted()) Python.start(AndroidPlatform(context))
@@ -594,60 +733,43 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                                 }
                             }.getOrElse { "بررسی وابستگی‌ها ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
                         }
-                        val parsed = runCatching { org.json.JSONObject(result) }.getOrNull()
+                        val parsed = runCatching { org.json.JSONObject(packageStatus) }.getOrNull()
                         val detected = parsed?.optJSONArray("detected")
                         val installed = parsed?.optJSONArray("installed")
-                        val alreadyInstalled = parsed?.optJSONArray("already_installed")
+                        val existing = parsed?.optJSONArray("already_installed")
                         val failed = parsed?.optJSONArray("failed")
-                        dependencyReport = if (parsed != null && detected != null) {
-                            buildString {
-                                append("کتابخانه‌های شناسایی‌شده: ")
-                                append((0 until detected.length()).joinToString(", ") { detected.optString(it) }.ifBlank { "ندارد" })
-                                append("\n\nنصب‌شده در این مرحله: ")
-                                append((0 until (installed?.length() ?: 0)).joinToString(", ") { installed!!.optString(it) }.ifBlank { "هیچ‌کدام" })
-                                append("\n\nاز قبل نصب‌شده: ")
-                                append((0 until (alreadyInstalled?.length() ?: 0)).joinToString(", ") { alreadyInstalled!!.optString(it) }.ifBlank { "هیچ‌کدام" })
-                                if (failed != null && failed.length() > 0) {
-                                    append("\n\nموارد ناموفق:")
-                                    for (i in 0 until failed.length()) {
-                                        val item = failed.optJSONObject(i) ?: continue
-                                        append("\n• ").append(item.optString("package"))
-                                            .append(": ").append(item.optString("reason"))
-                                    }
-                                } else {
-                                    append("\n\nهمه وابستگی‌های قابل نصب بررسی شدند.")
+                        dependencyReport = if (detected != null) buildString {
+                            append("شناسایی‌شده: ")
+                            append((0 until detected.length()).joinToString(", ") { detected.optString(it) }.ifBlank { "ندارد" })
+                            append("\nنصب‌شده: ")
+                            append((0 until (installed?.length() ?: 0)).joinToString(", ") { installed!!.optString(it) }.ifBlank { "هیچ‌کدام" })
+                            append("\nاز قبل نصب: ")
+                            append((0 until (existing?.length() ?: 0)).joinToString(", ") { existing!!.optString(it) }.ifBlank { "هیچ‌کدام" })
+                            if (failed != null && failed.length() > 0) {
+                                append("\nناموفق:")
+                                for (i in 0 until failed.length()) {
+                                    val item = failed.optJSONObject(i) ?: continue
+                                    append("\n• ").append(item.optString("package")).append(": ").append(item.optString("reason"))
                                 }
                             }
-                        } else parsed?.optString("error", result) ?: result
+                        } else parsed?.optString("error", packageStatus) ?: packageStatus
                         packageBusy = false
                     }
-                }, enabled = !packageBusy, modifier = Modifier.weight(1f)) {
-                    Text(if (en) "Check & install" else "بررسی و نصب خودکار")
+                }, enabled = !packageBusy, modifier = Modifier.weight(1f).height(46.dp)) {
+                    Text(if (packageBusy) "در حال بررسی…" else "بررسی و نصب خودکار")
                 }
             }
-            if (packageStatus.isNotBlank()) Text(packageStatus, color = muted, fontSize = 11.sp)
-            if (dependencyReport.isNotBlank()) Card(
-                colors = CardDefaults.cardColors(containerColor = card),
-                shape = RoundedCornerShape(16.dp)
-            ) {
+            if (packageStatus.isNotBlank() && dependencyReport.isBlank()) Text(packageStatus, color = muted, fontSize = 10.sp)
+            if (dependencyReport.isNotBlank()) Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(15.dp)) {
                 Column(Modifier.fillMaxWidth().padding(13.dp)) {
-                    Text(if (en) "Dependency report · selected bot only" else "گزارش کتابخانه‌های همین ربات",
-                        color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
+                    Text("گزارش وابستگی‌های «${selectedBot?.name}»", color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(dependencyReport, color = muted, fontSize = 11.sp, lineHeight = 16.sp)
-                }
-            }
-            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(if (en) "Python runtime" else "محیط Python", color = fg, fontWeight = FontWeight.SemiBold)
-                    Text(if (en) "Python 3.11 is bundled with yt-dlp and aiohttp. Only install or run scripts from sources you trust."
-                        else "Python 3.11 همراه کتابخانه‌های yt-dlp و aiohttp در برنامه قرار دارد. فقط کدها و کتابخانه‌های منابع قابل اعتماد را اجرا کن.",
-                        color = muted, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
         }
     }
 }
+
 @Composable
 private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Color, card: Color) {
     val context = LocalContext.current

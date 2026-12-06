@@ -153,10 +153,28 @@ open class BotService : Service() {
                         val text = message.optString("text", message.optString("caption", ""))
                         val sender = message.optJSONObject("from")?.optString("username", "").orEmpty()
                         log("پیام دریافتی", "chat=$chatId${if (sender.isNotBlank()) " @$sender" else ""}: ${text.ifBlank { "[پیام غیرمتنی]" }}")
-                        // Route /start through the account's custom script to allow custom menus.
+                        val mediaFileId = message.optJSONObject("voice")?.optString("file_id")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: message.optJSONObject("audio")?.optString("file_id")?.takeIf { it.isNotBlank() }
+                            ?: message.optJSONObject("document")?.optString("file_id")?.takeIf { it.isNotBlank() }
+                            ?: message.optJSONObject("video")?.optString("file_id")?.takeIf { it.isNotBlank() }
+                            ?: message.optJSONArray("photo")?.let { photos ->
+                                if (photos.length() > 0) photos.optJSONObject(photos.length() - 1)?.optString("file_id") else null
+                            }?.takeIf { it.isNotBlank() }
+                        if (mediaFileId != null) {
+                            val incoming = downloadTelegramFile(mediaFileId)
+                            val progressId = runCatching {
+                                sendTextWithId(chatId, "📎 فایل دریافت شد؛ در حال پردازش…")
+                            }.getOrDefault(0L)
+                            val result = runCustomFile(incoming.absolutePath, chatId.toString())
+                            dispatchCustomResult(chatId.toString(), text, result, false, progressId)
+                            continue
+                        }
+                        if (text.isBlank()) continue
+                        // Route Instagram links through a visible progress message.
                         val progressId = if (isInstagramUrl(text)) {
                             try {
-                                sendTextWithId(chatId, "🔗 لینک دریافت شد.\n⏳ در حال آماده‌سازی دانلود…")
+                                sendTextWithId(chatId, "🔗 لینک دریافت شد.\n⏳ دانلود: ۱٪")
                             } catch (progressError: Exception) {
                                 log("خطای پیام تأیید لینک", progressError.message ?: "ارسال پیام وضعیت ناموفق بود")
                                 0L
@@ -247,6 +265,54 @@ open class BotService : Service() {
             log("خطای Python", e.message ?: e.javaClass.simpleName)
             "TEXT:خطا در اجرای کد اختصاصی."
         }
+    }
+
+    private fun runCustomFile(filePath: String, chatId: String): String {
+        val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
+        val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val source = map.optString(accountId, "")
+        if (source.isBlank()) return "TEXT:برای این حساب هنوز کد اختصاصی وارد نشده است."
+        return try {
+            val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val accountWorkDir = File(filesDir, "bot_accounts/$safeAccountFolder")
+            if (!accountWorkDir.exists() && !accountWorkDir.mkdirs()) throw IllegalStateException("ساخت پوشه اختصاصی ممکن نشد.")
+            synchronized(PythonExecutionLock) {
+                Python.getInstance().getModule("downloader")
+                    .callAttr("run_custom_file", source, filePath, accountWorkDir.absolutePath, token, "telegram", chatId).toString()
+            }
+        } catch (e: Exception) {
+            log("خطای پردازش فایل ورودی", e.message ?: e.javaClass.simpleName)
+            "TEXT:پردازش فایل ورودی ناموفق بود."
+        }
+    }
+
+    private fun downloadTelegramFile(fileId: String): File {
+        val request = Request.Builder()
+            .url("https://api.telegram.org/bot$token/getFile?file_id=" + java.net.URLEncoder.encode(fileId, "UTF-8"))
+            .get().build()
+        val remotePath = client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val root = JSONObject(raw)
+            if (!response.isSuccessful || !root.optBoolean("ok")) {
+                throw IllegalStateException(root.optString("description", "دریافت اطلاعات فایل از تلگرام ناموفق بود."))
+            }
+            root.getJSONObject("result").optString("file_path")
+        }
+        if (remotePath.isBlank()) throw IllegalStateException("مسیر فایل در تلگرام خالی است.")
+        val downloadRequest = Request.Builder().url("https://api.telegram.org/file/bot$token/$remotePath").get().build()
+        val bytes = client.newCall(downloadRequest).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("دریافت فایل تلگرام ناموفق بود (HTTP ${response.code}).")
+            val body = response.body ?: throw IllegalStateException("فایل تلگرام خالی است.")
+            if (body.contentLength() > 20L * 1024 * 1024) throw IllegalStateException("حجم فایل ورودی بیشتر از ۲۰ مگابایت است.")
+            body.bytes().also { if (it.size > 20 * 1024 * 1024) throw IllegalStateException("حجم فایل ورودی بیشتر از ۲۰ مگابایت است.") }
+        }
+        val safeAccountFolder = accountId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val dir = File(filesDir, "bot_accounts/$safeAccountFolder/incoming")
+        if (!dir.exists()) dir.mkdirs()
+        val ext = remotePath.substringAfterLast('.', "bin").substringBefore('?').take(8).ifBlank { "bin" }
+        val output = File(dir, "incoming_${System.currentTimeMillis()}.$ext")
+        output.writeBytes(bytes)
+        return output
     }
 
     private fun getCustomTargetChannel(rubika: Boolean): String {

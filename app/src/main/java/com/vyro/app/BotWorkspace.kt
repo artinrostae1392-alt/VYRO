@@ -29,6 +29,10 @@ object BotWorkspace {
         return legacySource
     }
 
+    fun deleteBotWorkspace(context: Context, accountId: String) {
+        directory(context, accountId).deleteRecursively()
+    }
+
     fun writeScript(context: Context, accountId: String, source: String) {
         require(accountId.isNotBlank()) { "شناسه ربات خالی است." }
         require(source.length <= 128_000) { "حجم کد بیشتر از ۱۲۸ کیلوبایت است." }

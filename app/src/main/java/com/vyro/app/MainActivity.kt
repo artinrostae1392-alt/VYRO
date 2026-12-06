@@ -233,6 +233,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var serviceRevision by remember { mutableIntStateOf(0) }
+    var busyBotIds by remember { mutableStateOf(setOf<String>()) }
     val servicePrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
 
     LaunchedEffect(Unit) {
@@ -245,35 +246,85 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         scope.launch { withContext(Dispatchers.IO) { BotVault.save(context, updated) } }
     }
 
-    fun toggleBot(bot: SavedBot, activeSlot: Int?) {
-        if (activeSlot != null) {
-            val serviceIntent = if (activeSlot == 0) Intent(context, BotService::class.java)
-                else Intent(context, BotServiceSecondary::class.java)
-            context.stopService(serviceIntent)
-            servicePrefs.edit().putBoolean("service_active_$activeSlot", false)
-                .putBoolean("service_running_$activeSlot", false).apply()
-        } else {
-            val freeSlot = (0..1).firstOrNull { !servicePrefs.getBoolean("service_active_$it", false) }
-            if (freeSlot == null) {
-                status = if (en) "Both bot slots are in use." else "هر دو جایگاه اجرای ربات اشغال است."
-                return
-            }
-            val serviceIntent = if (freeSlot == 0) Intent(context, BotService::class.java)
-                else Intent(context, BotServiceSecondary::class.java)
-            servicePrefs.edit().putString("slot_account_id_$freeSlot", bot.id)
-                .putString("slot_platform_$freeSlot", bot.platform)
-                .putString("service_account_name_$freeSlot", bot.name)
-                .putBoolean("service_active_$freeSlot", true)
-                .putBoolean("service_running_$freeSlot", false).apply()
-            serviceIntent.putExtra("account_id", bot.id).putExtra("token", bot.token)
-                .putExtra("platform", bot.platform).putExtra("account_name", bot.name)
-            runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
-                .onFailure {
-                    servicePrefs.edit().putBoolean("service_active_$freeSlot", false).apply()
-                    status = it.message ?: "راه‌اندازی سرویس ناموفق بود."
-                }
+    fun serviceIntentFor(slot: Int): Intent =
+        if (slot == 0) Intent(context, BotService::class.java)
+        else Intent(context, BotServiceSecondary::class.java)
+
+    fun startBotInSlot(bot: SavedBot, slot: Int) {
+        servicePrefs.edit()
+            .putString("slot_account_id_$slot", bot.id)
+            .putString("slot_platform_$slot", bot.platform)
+            .putString("service_account_name_$slot", bot.name)
+            .putBoolean("service_active_$slot", true)
+            .putBoolean("service_running_$slot", false)
+            .putString("bot_status_detail_$slot", "در حال راه‌اندازی…")
+            .apply()
+        val intent = serviceIntentFor(slot).apply {
+            putExtra("account_id", bot.id)
+            putExtra("token", bot.token)
+            putExtra("platform", bot.platform)
+            putExtra("account_name", bot.name)
         }
-        serviceRevision++
+        runCatching { ContextCompat.startForegroundService(context, intent) }
+            .onFailure {
+                servicePrefs.edit().putBoolean("service_active_$slot", false)
+                    .putBoolean("service_running_$slot", false)
+                    .putString("bot_status_detail_$slot", it.message ?: "راه‌اندازی سرویس ناموفق بود.")
+                    .apply()
+                status = it.message ?: "راه‌اندازی سرویس ناموفق بود."
+            }
+    }
+
+    fun stopBotInSlot(slot: Int) {
+        context.stopService(serviceIntentFor(slot))
+        servicePrefs.edit().putBoolean("service_active_$slot", false)
+            .putBoolean("service_running_$slot", false)
+            .putString("bot_status_detail_$slot", "سرویس متوقف شد.")
+            .apply()
+    }
+
+    fun toggleBot(bot: SavedBot, activeSlot: Int?) {
+        if (bot.id in busyBotIds) return
+        busyBotIds = busyBotIds + bot.id
+        scope.launch {
+            try {
+                if (activeSlot != null) {
+                    stopBotInSlot(activeSlot)
+                } else {
+                    val freeSlot = (0..1).firstOrNull {
+                        !servicePrefs.getBoolean("service_active_$it", false)
+                    }
+                    if (freeSlot == null) {
+                        status = if (en) "Both bot slots are in use." else "هر دو جایگاه اجرای ربات اشغال است."
+                    } else startBotInSlot(bot, freeSlot)
+                }
+                delay(500)
+            } finally {
+                busyBotIds = busyBotIds - bot.id
+                serviceRevision++
+            }
+        }
+    }
+
+    fun restartBot(bot: SavedBot, activeSlot: Int?) {
+        if (bot.id in busyBotIds) return
+        if (activeSlot == null) {
+            status = if (en) "Start this bot before restarting it." else "برای ریستارت، ابتدا ربات را روشن کن."
+            return
+        }
+        busyBotIds = busyBotIds + bot.id
+        scope.launch {
+            try {
+                stopBotInSlot(activeSlot)
+                // Let Android finish destroying the previous service instance before starting it again.
+                delay(900)
+                startBotInSlot(bot, activeSlot)
+                delay(500)
+            } finally {
+                busyBotIds = busyBotIds - bot.id
+                serviceRevision++
+            }
+        }
     }
 
     LazyColumn(
@@ -364,9 +415,11 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
         }
         items(bots, key = { it.id }) { bot ->
-            val activeSlot = (0..1).firstOrNull {
-                servicePrefs.getString("slot_account_id_$it", "") == bot.id &&
-                    servicePrefs.getBoolean("service_active_$it", false)
+            val activeSlot = serviceRevision.let {
+                (0..1).firstOrNull { slot ->
+                    servicePrefs.getString("slot_account_id_$slot", "") == bot.id &&
+                        servicePrefs.getBoolean("service_active_$slot", false)
+                }
             }
             val isRunning = activeSlot != null && servicePrefs.getBoolean("service_running_$activeSlot", false)
             val detail = if (activeSlot != null) servicePrefs.getString("bot_status_detail_$activeSlot", "").orEmpty() else ""
@@ -440,21 +493,41 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                         title = if (en) "THIS BOT • DAILY TREND" else "روند روزانه همین ربات",
                         points = usage.daily, fg = fg, muted = muted, card = card, en = en
                     )
-                    Button(
-                        onClick = { toggleBot(bot, activeSlot) },
-                        modifier = Modifier.fillMaxWidth().height(58.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isActive) Color(0xFFD94D62) else Color(0xFF168D72)
-                        )
-                    ) {
-                        Icon(Icons.Filled.PowerSettingsNew, null, modifier = Modifier.size(23.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            if (isActive) (if (en) "STOP THIS BOT" else "خاموش کردن این ربات")
-                            else (if (en) "START THIS BOT" else "روشن کردن این ربات"),
-                            fontSize = 14.sp, fontWeight = FontWeight.Bold
-                        )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { toggleBot(bot, activeSlot) },
+                            enabled = bot.id !in busyBotIds,
+                            modifier = Modifier.weight(1.35f).height(56.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isActive) Color(0xFFD94D62) else Color(0xFF168D72),
+                                disabledContainerColor = muted.copy(alpha = .35f)
+                            )
+                        ) {
+                            if (bot.id in busyBotIds) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(19.dp), strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(Icons.Filled.PowerSettingsNew, null, modifier = Modifier.size(21.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (isActive) (if (en) "STOP" else "خاموش")
+                                else (if (en) "START" else "روشن"),
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { restartBot(bot, activeSlot) },
+                            enabled = activeSlot != null && bot.id !in busyBotIds,
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(if (en) "↻ RESTART" else "↻ ریستارت",
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Purple)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(

@@ -1,4 +1,4 @@
-# VYRO 2.2.0
+# VYRO 2.2.1
 
 VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
@@ -12,7 +12,7 @@ Build target: Android debug APK (GitHub Actions).
 - Per-account Python scripts; the bot service invokes each account's own handler
 - Per-bot starter templates for Instagram public-link downloading, Persian/English text-to-speech voice messages, automatic replies/keyboards, scheduled publishing, and Minecraft Java Modrinth posting
 - Per-account Python package installation for supported universal pure-Python wheels
-- Python import/dependency scanning from the code editor
+- Python import/dependency scanning from the code editor, with one-tap automatic installation and a per-bot report of installed, already-present, and failed packages
 - Activity logs and per-account counters for received messages, replies, downloads, and errors
 - Download manager and local downloaded-file view
 - Backup and restore for settings and scripts; bot tokens are excluded from backups

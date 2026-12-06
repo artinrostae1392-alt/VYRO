@@ -440,12 +440,8 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
-                                val scripts = runCatching { org.json.JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") }
-                                    .getOrElse { org.json.JSONObject() }
-                                scripts.remove(bot.id)
-                                prefs.edit().putString("account_custom_codes", scripts.toString()).apply()
                                 if (activeSlot != null) toggleBot(bot, activeSlot)
+                                BotWorkspace.deleteBotWorkspace(context, bot.id)
                                 persist(bots.filterNot { it.id == bot.id })
                             },
                             modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)

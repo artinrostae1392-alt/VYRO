@@ -1,4 +1,4 @@
-# VYRO 2.2.1
+# VYRO 2.2.2
 
 VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
@@ -37,3 +37,8 @@ gradle :app:assembleDebug
 
 
 UI version label and starter-template selector are aligned with 2.2.0.
+
+
+### Voice Studio 2.2.2
+- Rebuilt the voice template around edge-tts with Persian/English voices, female/male presets, speed and pitch controls, robot/bright/calm presets, per-bot history, and 2–5 speaker dialogue mode.
+- Added Persian reply-keyboard menus and bundled edge-tts in the Python runtime.

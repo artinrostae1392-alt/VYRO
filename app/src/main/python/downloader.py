@@ -395,7 +395,7 @@ def run_custom_file(source, file_path, output_dir, bot_token="", platform="teleg
         return "TEXT:خطا در پردازش فایل ورودی: " + str(exc)[:400]
 
 
-def transcribe_translate_audio(wav_path, target_language, output_dir):
+def transcribe_translate_audio(wav_path, target_language, output_dir, source_language="fa"):
     """Transcribe a WAV file, translate it, then synthesize a translated MP3."""
     import asyncio, time, hashlib
     import speech_recognition as sr
@@ -411,7 +411,8 @@ def transcribe_translate_audio(wav_path, target_language, output_dir):
     recognizer = sr.Recognizer()
     with sr.AudioFile(wav_path) as source:
         audio = recognizer.record(source)
-    transcript = recognizer.recognize_google(audio)
+    source_codes = {"fa": "fa-IR", "en": "en-US", "de": "de-DE", "fr": "fr-FR", "es": "es-ES", "tr": "tr-TR", "ru": "ru-RU", "ar": "ar-SA"}
+    transcript = recognizer.recognize_google(audio, language=source_codes.get(source_language, "fa-IR"))
     translated = GoogleTranslator(source="auto", target=target).translate(transcript)
     if not translated:
         raise RuntimeError("متن ترجمه‌شده خالی است.")

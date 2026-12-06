@@ -341,7 +341,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "BOT CONTROL CENTER" else "مرکز کنترل ربات‌ها", color = muted, fontSize = 11.sp)
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = card) {
-                    Text("2.3.2", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    Text("2.3.3", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }

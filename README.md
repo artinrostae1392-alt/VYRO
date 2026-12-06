@@ -1,4 +1,4 @@
-# VYRO 2.2.2
+# VYRO 2.3.0
 
 VYRO is an Android Telegram/Rubika bot manager. The original VYRO Compose interface is retained while the earlier bot engine and automation features are integrated into it.
 
@@ -42,3 +42,13 @@ UI version label and starter-template selector are aligned with 2.2.0.
 ### Voice Studio 2.2.2
 - Rebuilt the voice template around edge-tts with Persian/English voices, female/male presets, speed and pitch controls, robot/bright/calm presets, per-bot history, and 2–5 speaker dialogue mode.
 - Added Persian reply-keyboard menus and bundled edge-tts in the Python runtime.
+
+
+## VYRO 2.3.0 — redesigned workspace and bot templates
+
+- Dashboard redesigned around larger per-bot status cards and full-width start/stop controls.
+- Code workshop now requires an explicit target bot selection, shows the bot name and platform above the editor, and supports importing a Python file into that selected bot.
+- Instagram Studio now has menu-driven download modes, download progress updates, and an audio-extraction mode that sends the MP3 plus the source video.
+- VoiceMaker now includes Persian/English TTS, female/male voices, natural/robotic styles, five speed presets, pitch controls, 2–5 speaker dialogue, eight audio effects, audio translation, PDF-to-speech, and searchable/renamable/deletable/resendable history.
+- Incoming Telegram and Rubika media are routed to the selected bot's optional `handle_file(file_path)` handler. File processing is limited to 20 MB.
+- Some operations depend on third-party network services (Instagram availability, Edge TTS, speech recognition and translation); those services may change or be unavailable. Private Instagram content is not bypassed.

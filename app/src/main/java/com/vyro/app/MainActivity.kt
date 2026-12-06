@@ -556,8 +556,8 @@ private fun TrendPanel(
     val change = when {
         previous == 0L && current > 0L -> if (en) "New activity" else "شروع فعالیت"
         previous == 0L -> if (en) "No comparison yet" else "داده کافی نیست"
-        current > previous -> "↑ \${(current - previous) * 100L / previous}%"
-        current < previous -> "↓ \${(previous - current) * 100L / previous}%"
+        current > previous -> "↑ ${(current - previous) * 100L / previous}%"
+        current < previous -> "↓ ${(previous - current) * 100L / previous}%"
         else -> if (en) "→ 0% stable" else "→ بدون تغییر"
     }
     val trendColor = when {

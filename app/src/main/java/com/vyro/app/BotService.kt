@@ -376,8 +376,10 @@ open class BotService : Service() {
                 }
                 result.startsWith("AUDIO_TRANSLATE:") -> {
                     val payload = result.substringAfter("AUDIO_TRANSLATE:")
-                    val sourcePath = payload.substringBefore("|").trim()
-                    val targetLanguage = payload.substringAfter("|", "fa").trim()
+                    val parts = payload.split("|")
+                    val sourcePath = parts.getOrNull(0).orEmpty().trim()
+                    val targetLanguage = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "fa" }
+                    val sourceLanguage = parts.getOrNull(2)?.trim().orEmpty().ifBlank { "fa" }
                     val input = File(sourcePath)
                     if (!input.exists()) throw IllegalStateException("فایل صوتی برای ترجمه پیدا نشد.")
                     val wav = File(input.parentFile, input.nameWithoutExtension + "_speech.wav")
@@ -391,7 +393,7 @@ open class BotService : Service() {
                     val workDir = File(filesDir, "bot_accounts/$safeAccountFolder")
                     val response = synchronized(PythonExecutionLock) {
                         Python.getInstance().getModule("downloader")
-                            .callAttr("transcribe_translate_audio", wav.absolutePath, targetLanguage, workDir.absolutePath).toString()
+                            .callAttr("transcribe_translate_audio", wav.absolutePath, targetLanguage, workDir.absolutePath, sourceLanguage).toString()
                     }
                     val translated = JSONObject(response)
                     if (!translated.optBoolean("ok")) throw IllegalStateException(translated.optString("error", "ترجمه صوتی ناموفق بود."))

@@ -597,6 +597,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                         val parsed = runCatching { org.json.JSONObject(result) }.getOrNull()
                         val detected = parsed?.optJSONArray("detected")
                         val installed = parsed?.optJSONArray("installed")
+                        val alreadyInstalled = parsed?.optJSONArray("already_installed")
                         val failed = parsed?.optJSONArray("failed")
                         dependencyReport = if (parsed != null && detected != null) {
                             buildString {
@@ -604,6 +605,8 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                                 append((0 until detected.length()).joinToString(", ") { detected.optString(it) }.ifBlank { "ندارد" })
                                 append("\n\nنصب‌شده در این مرحله: ")
                                 append((0 until (installed?.length() ?: 0)).joinToString(", ") { installed!!.optString(it) }.ifBlank { "هیچ‌کدام" })
+                                append("\n\nاز قبل نصب‌شده: ")
+                                append((0 until (alreadyInstalled?.length() ?: 0)).joinToString(", ") { alreadyInstalled!!.optString(it) }.ifBlank { "هیچ‌کدام" })
                                 if (failed != null && failed.length() > 0) {
                                     append("\n\nموارد ناموفق:")
                                     for (i in 0 until failed.length()) {
@@ -623,7 +626,17 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 }
             }
             if (packageStatus.isNotBlank()) Text(packageStatus, color = muted, fontSize = 11.sp)
-            if (dependencyReport.isNotBlank()) Text(dependencyReport, color = muted, fontSize = 10.sp, lineHeight = 14.sp)
+            if (dependencyReport.isNotBlank()) Card(
+                colors = CardDefaults.cardColors(containerColor = card),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                    Text(if (en) "Dependency report · selected bot only" else "گزارش کتابخانه‌های همین ربات",
+                        color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(dependencyReport, color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+            }
             Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(if (en) "Python runtime" else "محیط Python", color = fg, fontWeight = FontWeight.SemiBold)

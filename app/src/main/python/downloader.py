@@ -284,7 +284,7 @@ def detect_and_install_dependencies(source, install_dir):
             modules.add(node.module.split(".")[0])
 
     detected = sorted(m for m in modules if m and m not in getattr(sys, "stdlib_module_names", set()))
-    installed, failed = [], []
+    installed, already_installed, failed = [], [], []
     target = str(Path(install_dir).resolve())
     Path(target).mkdir(parents=True, exist_ok=True)
     _activate_account_packages(target)
@@ -293,6 +293,7 @@ def detect_and_install_dependencies(source, install_dir):
         package = module_to_distribution.get(module, module.replace("_", "-"))
         try:
             if _account_has_distribution(package, target) or _module_available_for_account(module, target):
+                already_installed.append(package)
                 continue
             result = install_package(package, target)
             if result.startswith("نصب شد:"):
@@ -303,7 +304,9 @@ def detect_and_install_dependencies(source, install_dir):
             failed.append({"module": module, "package": package, "reason": str(exc)[:180]})
 
     return json.dumps({"ok": len(failed) == 0, "detected": detected,
-                       "installed": installed, "failed": failed}, ensure_ascii=False)
+                       "installed": installed, "already_installed": already_installed,
+                       "missing": [item["package"] for item in failed],
+                       "failed": failed}, ensure_ascii=False)
 
 def scan_dependencies(source, install_dir=None):
     """Statically inspect imports and report PyPI package names and install state."""

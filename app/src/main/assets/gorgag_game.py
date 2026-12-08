@@ -122,10 +122,15 @@ def _push_player_keyboard(room, player):
                            [["قاضی:" + _player_label(room, p)] for p in candidates])
     else:
         result = _role_keyboard(room, player)
-    if result.startswith("KEYBOARD:"):
-        _send_keypad(player["chat"], result)
-    elif result.startswith("TEXT:"):
-        _send(player["chat"], result[5:])
+    try:
+        if result.startswith("KEYBOARD:"):
+            _send_keypad(player["chat"], result)
+        elif result.startswith("TEXT:"):
+            _send(player["chat"], result[5:])
+        player["keyboard_pending"] = False
+    except Exception:
+        player["keyboard_pending"] = True
+        raise
 
 def _push_phase_keyboards(room):
     for player in room.get("players", []):
@@ -223,14 +228,19 @@ def _join(code, private_id):
     if time.time() > room.get("join_until", 0):
         return "مهلت ثبت‌نام تمام شده است."
     players = room["players"]
-    if any(str(p["chat"]) == str(private_id) for p in players):
-        return "قبلاً وارد این اتاق شده‌ای."
+    existing_room = next((r for r in state["rooms"].values()
+                          if r.get("status") in ("open", "playing") and
+                          any(str(p.get("chat")) == str(private_id) for p in r.get("players", []))), None)
+    if existing_room:
+        if existing_room.get("code") == code:
+            return "قبلاً وارد این اتاق شده‌ای."
+        return "تو هم‌اکنون عضو اتاق " + str(existing_room.get("code")) + " هستی؛ ابتدا از آن خارج شو."
     if len(players) >= MAX_PLAYERS:
         return "ظرفیت اتاق تکمیل است."
     display_name = str(_env("SENDER_NAME", "")).strip()
     if not display_name:
         display_name = "بازیکن " + str(len(players) + 1)
-    display_name = re.sub(r"[\\r\\n]+", " ", display_name)[:40].strip()
+    display_name = display_name.replace("\\r", " ").replace("\\n", " ")[:40].strip()
     players.append({
         "chat": str(private_id), "name": display_name,
         "sender_id": str(_env("SENDER_ID", private_id)),
@@ -597,6 +607,13 @@ def _tick():
                 _begin_night(room, now=now)
             changed = True
         if room.get("status") == "playing":
+            for player in room.get("players", []):
+                if player.get("keyboard_pending"):
+                    try:
+                        _push_player_keyboard(room, player)
+                        changed = True
+                    except Exception:
+                        pass
             remaining = max(0, int(room.get("phase_until", 0) - now))
             warning_key = str(room.get("phase")) + ":" + str(room.get("round", 1))
             if 0 < remaining <= 30 and room.get("phase_notice_key") != warning_key:
@@ -669,6 +686,12 @@ def _route(message):
             return "TEXT:کد اتاق را همین‌جا بفرست؛ نمونه: GG-1234"
         return "SILENT:"
     player = next((p for p in room["players"] if str(p["chat"]) == chat_id), None)
+    if message in ("/status", "📊 وضعیت بازی", "⏳ زمان باقی‌مانده"):
+        if room.get("status") == "open":
+            phase_text = "ثبت‌نام"
+        else:
+            phase_text = str(room.get("phase", "نامشخص"))
+        return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/15\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
     if not player:
         return "SILENT:"
     if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):
@@ -697,10 +720,4 @@ def _route(message):
         if action_type == "شکار:" and room.get("hunter_pending") != chat_id:
             return "TEXT:توانایی شکار برای تو فعال نیست."
         return _apply_action(state, room, player, target)
-    if message in ("/status", "📊 وضعیت بازی", "⏳ زمان باقی‌مانده"):
-        if room.get("status") == "open":
-            phase_text = "ثبت‌نام"
-        else:
-            phase_text = str(room.get("phase", "نامشخص"))
-        return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/15\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
     return "SILENT:"

@@ -213,7 +213,7 @@ def handle_message(text):
             code = payload[5:].upper()
             return "TEXT:" + _join(code, CHAT_ID, CHAT_ID, "بازیکن")
         return "TEXT:به گورگگ خوش آمدی! برای ورود، کد اتاق را از گروه دریافت کن و همین‌جا بفرست."
-    if msg.lower().startswith("/gorgag") or msg.startswith("!گورگگ") or msg.startswith("/گورگگ"):
+    if msg.lower().startswith("/gorgag") or msg.lower().startswith("/gorgag@") or msg.startswith("!گورگگ") or msg.startswith("/گورگگ"):
         if not _is_group(CHAT_ID):
             return "TEXT:ساخت اتاق فقط داخل گروه امکان‌پذیر است."
         code, error = _new_room(CHAT_ID)

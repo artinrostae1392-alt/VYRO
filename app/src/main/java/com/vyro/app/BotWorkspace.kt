@@ -3,6 +3,8 @@ package com.vyro.app
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Calendar
 import java.text.SimpleDateFormat
@@ -51,13 +53,11 @@ object BotWorkspace {
         val target = scriptFile(context, accountId)
         val temp = File(dir, "bot.py.tmp")
         temp.writeText(source, Charsets.UTF_8)
-        if (target.exists() && !target.delete()) {
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (error: Exception) {
             temp.delete()
-            throw IllegalStateException("جایگزینی فایل کد قبلی ممکن نشد.")
-        }
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
+            throw IllegalStateException("جایگزینی فایل کد قبلی ممکن نشد؛ نسخه قبلی حفظ شد.", error)
         }
     }
 

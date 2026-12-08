@@ -225,8 +225,10 @@ private fun migrateLegacyBotCode(context: Context, bots: List<SavedBot>) {
 
 @Composable
 private fun VyroApp() {
-    var dark by remember { mutableStateOf(false) }
-    var english by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val uiPrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
+    var dark by remember { mutableStateOf(uiPrefs.getBoolean("ui_dark_mode", false)) }
+    var english by remember { mutableStateOf(uiPrefs.getBoolean("ui_english", false)) }
     var tab by remember { mutableIntStateOf(0) }
     val bg = if (dark) DarkBg else Color(0xFFF4F6FC)
     val fg = if (dark) Color(0xFFF7F8FF) else Color(0xFF172033)
@@ -254,7 +256,8 @@ private fun VyroApp() {
                 2 -> FilesScreen(padding, english, fg, muted, card)
                 3 -> LogsScreen(padding, english, fg, muted, card)
                 else -> SettingsScreen(padding, dark, english, fg, muted, card,
-                    onDark = { dark = it }, onLanguage = { english = !english })
+                    onDark = { dark = it; uiPrefs.edit().putBoolean("ui_dark_mode", it).apply() },
+                    onLanguage = { english = !english; uiPrefs.edit().putBoolean("ui_english", english).apply() })
             }
         }
     }
@@ -273,10 +276,24 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var serviceRevision by remember { mutableIntStateOf(0) }
     var busyBotIds by remember { mutableStateOf(setOf<String>()) }
     val servicePrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
+    var statsByBot by remember { mutableStateOf<Map<String, BotUsageStats>>(emptyMap()) }
+    var combinedUsage by remember { mutableStateOf(BotUsageStats()) }
 
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
-        while (true) { delay(1000); serviceRevision++ }
+        while (true) { delay(3000); serviceRevision++ }
+    }
+    LaunchedEffect(bots) {
+        while (true) {
+            val snapshot = withContext(Dispatchers.IO) {
+                val ids = bots.map { it.id }
+                val perBot = ids.associateWith { BotWorkspace.readStats(context, it) }
+                perBot to BotWorkspace.readCombinedStats(context, ids)
+            }
+            statsByBot = snapshot.first
+            combinedUsage = snapshot.second
+            delay(10_000)
+        }
     }
 
     DisposableEffect(context) {
@@ -369,6 +386,35 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         }
     }
 
+    fun removeBot(bot: SavedBot, activeSlot: Int?) {
+        if (bot.id in busyBotIds) return
+        busyBotIds = busyBotIds + bot.id
+        scope.launch {
+            try {
+                if (activeSlot != null && !stopBotInSlot(activeSlot)) {
+                    status = if (en) "Bot was not removed because its service did not confirm shutdown."
+                        else "ربات حذف نشد؛ خاموش شدن سرویس آن تأیید نشد."
+                    return@launch
+                }
+                val updated = bots.filterNot { it.id == bot.id }
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { BotVault.save(context, updated); true }.getOrDefault(false)
+                }
+                if (!saved) {
+                    status = if (en) "Could not save the updated bot list."
+                        else "ذخیره فهرست جدید ربات‌ها ناموفق بود؛ فایل‌های ربات حفظ شدند."
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { BotWorkspace.deleteBotWorkspace(context, bot.id) }
+                bots = updated
+                status = if (en) "Bot removed." else "ربات و فایل‌های اختصاصی آن حذف شدند."
+            } finally {
+                busyBotIds = busyBotIds - bot.id
+                serviceRevision++
+            }
+        }
+    }
+
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
@@ -383,7 +429,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "BOT CONTROL CENTER" else "مرکز کنترل ربات‌ها", color = muted, fontSize = 11.sp)
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = card) {
-                    Text("2.3.4", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    Text("2.3.8", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -421,7 +467,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
         }
         item {
-            val aggregateUsage = BotWorkspace.readCombinedStats(context, bots.map { it.id })
+            val aggregateUsage = combinedUsage
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(card).padding(10.dp)) {
@@ -521,7 +567,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             fontSize = 11.sp, modifier = Modifier.weight(1f)
                         )
                     }
-                    val usage = BotWorkspace.readStats(context, bot.id)
+                    val usage = statsByBot[bot.id] ?: BotUsageStats()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFFEFF1FF)).padding(10.dp)) {
                             Text(if (en) "UNIQUE USERS" else "کاربران یکتا", color = Color(0xFF68739A), fontSize = 9.sp)
@@ -581,11 +627,8 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = {
-                                if (activeSlot != null) toggleBot(bot, activeSlot)
-                                BotWorkspace.deleteBotWorkspace(context, bot.id)
-                                persist(bots.filterNot { it.id == bot.id })
-                            },
+                            onClick = { removeBot(bot, activeSlot) },
+                            enabled = bot.id !in busyBotIds,
                             modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)
                         ) { Text(if (en) "Remove bot" else "حذف ربات", color = Color(0xFFD94D62)) }
                         OutlinedButton(
@@ -633,12 +676,19 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                                         runCatching { BotApi.verify(currentPlatform, currentToken) }
                                     }
                                     result.onSuccess { identity ->
-                                        val savedBot = SavedBot(UUID.randomUUID().toString(), currentPlatform,
-                                            currentName.ifBlank { identity.displayName }, identity.username,
-                                            currentToken, "", false)
-                                        persist(bots.filterNot { it.platform == currentPlatform && it.token == currentToken } + savedBot)
-                                        token = ""; name = ""
-                                        status = if (en) "Bot verified and saved." else "ربات تأیید و ذخیره شد."
+                                        val alreadyAdded = bots.any { it.platform == currentPlatform && it.token == currentToken }
+                                        if (alreadyAdded) {
+                                            token = ""
+                                            status = if (en) "This bot is already in your list."
+                                                else "این ربات قبلاً به فهرستت اضافه شده است."
+                                        } else {
+                                            val savedBot = SavedBot(UUID.randomUUID().toString(), currentPlatform,
+                                                currentName.ifBlank { identity.displayName }, identity.username,
+                                                currentToken, "", false)
+                                            persist(bots + savedBot)
+                                            token = ""; name = ""
+                                            status = if (en) "Bot verified and saved." else "ربات تأیید و ذخیره شد."
+                                        }
                                     }.onFailure { status = it.message ?: (if (en) "Connection failed." else "اتصال ناموفق بود.") }
                                     busy = false
                                 }
@@ -1116,6 +1166,7 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
     var status by remember { mutableStateOf("") }
     var bots by remember { mutableStateOf(emptyList<SavedBot>()) }
     var selectedId by remember { mutableStateOf("") }
+    var files by remember { mutableStateOf(emptyList<File>()) }
     val directory = remember { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         ?: File(context.filesDir, "downloads") }
     LaunchedEffect(Unit) {
@@ -1126,18 +1177,20 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
         val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         File(context.filesDir, "bot_accounts/$safeId")
     }
-    val files = remember(refresh, selectedId) {
-        val downloads = directory.listFiles()?.filter { it.isFile }.orEmpty()
-        val packageRoot = File(accountDirectory, "python_packages").absolutePath + File.separator
-        val accountFiles = if (selectedId.isBlank()) emptyList() else accountDirectory.walkTopDown()
-            .filter { file ->
-                file.isFile &&
-                    !file.absolutePath.startsWith(packageRoot) &&
-                    !file.absolutePath.contains(File.separator + "__pycache__" + File.separator) &&
-                    !file.name.endsWith(".pyc", ignoreCase = true) &&
-                    !file.name.endsWith(".tmp.whl", ignoreCase = true)
-            }.toList()
-        (downloads + accountFiles).distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
+    LaunchedEffect(refresh, selectedId) {
+        files = withContext(Dispatchers.IO) {
+            val downloads = directory.listFiles()?.filter { it.isFile }.orEmpty()
+            val packageRoot = File(accountDirectory, "python_packages").absolutePath + File.separator
+            val accountFiles = if (selectedId.isBlank()) emptyList() else accountDirectory.walkTopDown()
+                .filter { file ->
+                    file.isFile &&
+                        !file.absolutePath.startsWith(packageRoot) &&
+                        !file.absolutePath.contains(File.separator + "__pycache__" + File.separator) &&
+                        !file.name.endsWith(".pyc", ignoreCase = true) &&
+                        !file.name.endsWith(".tmp.whl", ignoreCase = true)
+                }.toList()
+            (downloads + accountFiles).distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -1167,7 +1220,11 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
             } else {
                 runCatching {
                     directory.mkdirs()
-                    val chosenName = fileName.ifBlank { parsed.lastPathSegment?.takeIf { it.isNotBlank() } ?: "downloaded_file" }
+                    val rawName = fileName.ifBlank { parsed.lastPathSegment?.takeIf { it.isNotBlank() } ?: "downloaded_file" }
+                    val chosenName = rawName.substringAfterLast('/').substringAfterLast('\\')
+                        .filter { it.code >= 32 && it != '/' && it != '\\' }.take(120)
+                        .ifBlank { "downloaded_file" }
+                    require(chosenName !in setOf(".", "..")) { "نام فایل معتبر نیست." }
                     val request = DownloadManager.Request(parsed)
                         .setTitle(chosenName)
                         .setDescription("VYRO download")
@@ -1327,13 +1384,21 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
                         is Int -> all.put(key, value)
                         is Long -> all.put(key, value)
                         is Float -> all.put(key, value.toDouble())
+                        is Set<*> -> all.put(key, org.json.JSONArray(value.filterIsInstance<String>()))
                     }
                 }
             }
+            val scripts = org.json.JSONObject()
+            BotVault.load(context).forEach { bot ->
+                val source = BotWorkspace.readScript(context, bot.id)
+                if (source.isNotBlank()) scripts.put(bot.id, source)
+            }
             val backup = org.json.JSONObject().put("format", "VYRO_BACKUP_V1")
-                .put("created_at", System.currentTimeMillis()).put("preferences", all)
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(backup.toString(2)) }
-            Toast.makeText(context, "نسخه پشتیبان ذخیره شد.", Toast.LENGTH_LONG).show()
+                .put("created_at", System.currentTimeMillis()).put("preferences", all).put("scripts", scripts)
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("فایل مقصد برای نوشتن باز نشد.")
+            output.bufferedWriter().use { it.write(backup.toString(2)) }
+            Toast.makeText(context, "نسخه پشتیبان تنظیمات و کدها ذخیره شد.", Toast.LENGTH_LONG).show()
         }.onFailure { Toast.makeText(context, "ذخیره پشتیبان ناموفق بود: " + it.message, Toast.LENGTH_LONG).show() }
     }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1342,6 +1407,16 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
             val root = org.json.JSONObject(raw)
             require(root.optString("format") == "VYRO_BACKUP_V1") { "فایل پشتیبان VYRO معتبر نیست." }
             val data = root.getJSONObject("preferences")
+            val scripts = root.optJSONObject("scripts") ?: org.json.JSONObject()
+            val knownBotIds = BotVault.load(context).map { it.id }.toSet()
+            val scriptsToRestore = mutableListOf<Pair<String, String>>()
+            val scriptKeys = scripts.keys()
+            while (scriptKeys.hasNext()) {
+                val id = scriptKeys.next()
+                val code = scripts.optString(id, "")
+                require(code.length <= 128_000) { "کد پشتیبان برای یک ربات بیش از ۱۲۸ کیلوبایت است." }
+                if (id in knownBotIds && code.isNotBlank()) scriptsToRestore.add(id to code)
+            }
             context.stopService(Intent(context, BotService::class.java))
             context.stopService(Intent(context, BotServiceSecondary::class.java))
             val editor = context.getSharedPreferences("instadl", Context.MODE_PRIVATE).edit().clear()
@@ -1355,13 +1430,16 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
                     is Int -> editor.putInt(key, value)
                     is Long -> editor.putLong(key, value)
                     is Double -> editor.putFloat(key, value.toFloat())
+                    is org.json.JSONArray -> editor.putStringSet(key,
+                        (0 until value.length()).map { value.optString(it) }.toSet())
                 }
             }
             editor.putBoolean("service_active_0", false).putBoolean("service_running_0", false)
                 .putBoolean("service_active_1", false).putBoolean("service_running_1", false)
                 .remove("slot_account_id_0").remove("slot_account_id_1")
             editor.apply()
-            Toast.makeText(context, "پشتیبان بازیابی شد؛ توکن ربات‌ها روی گوشی باقی می‌ماند.", Toast.LENGTH_LONG).show()
+            scriptsToRestore.forEach { (id, code) -> BotWorkspace.writeScript(context, id, code) }
+            Toast.makeText(context, "پشتیبان بازیابی شد؛ کدها بر اساس شناسه ربات‌ها برگردانده شدند و توکن‌ها روی گوشی باقی ماندند.", Toast.LENGTH_LONG).show()
         }.onFailure { Toast.makeText(context, "بازیابی ناموفق بود: " + it.message, Toast.LENGTH_LONG).show() }
     }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -1395,7 +1473,7 @@ private fun SettingsScreen(padding: PaddingValues, dark: Boolean, en: Boolean,
         Text(if (en) "Bot tokens stay encrypted on this device and are not included in backups."
             else "توکن ربات‌ها به‌صورت رمزگذاری‌شده روی همین گوشی می‌مانند و داخل فایل پشتیبان قرار نمی‌گیرند.",
             color = muted, fontSize = 11.sp, lineHeight = 16.sp)
-        Text("VYRO · 2.2.0", color = muted, fontSize = 11.sp)
+        Text("VYRO · 2.3.8", color = muted, fontSize = 11.sp)
     }
 }
 

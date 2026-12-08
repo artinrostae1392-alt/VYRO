@@ -202,7 +202,7 @@ def run_custom_script(source, message_text, output_dir, bot_token="", platform="
         "BOT_PLATFORM": platform,
         "CHAT_ID": str(chat_id),
         "CHANNEL_ID": "@BL_MINECRAFT",
-        "PROGRESS_MESSAGE_ID": int(progress_message_id or 0),
+        "PROGRESS_MESSAGE_ID": str(progress_message_id or ""),
     }
     try:
         exec(compile(source, "<account_bot_script>", "exec"), namespace, namespace)

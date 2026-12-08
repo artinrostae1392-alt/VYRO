@@ -983,6 +983,12 @@ open class BotService : Service() {
                     }
                     setStatus("محدودیت درخواست روبیکا؛ مکث ${tooRequestsBackoffMs / 1000} ثانیه‌ای", connectedNow)
                     try { Thread.sleep(tooRequestsBackoffMs) } catch (_: InterruptedException) { }
+                } else if (detail.contains("پردازش پیام روبیکا کامل نشد")) {
+                    // A script/handler failure is not a network disconnection.
+                    consecutiveFailures = 0
+                    log("خطای پردازش روبیکا", detail)
+                    setStatus("اتصال روبیکا برقرار است؛ پردازش یک پیام نیاز به تلاش دوباره دارد.", true)
+                    try { Thread.sleep(1000) } catch (_: InterruptedException) { }
                 } else {
                     consecutiveFailures++
                     log("خطای اتصال/روبیکا", detail)

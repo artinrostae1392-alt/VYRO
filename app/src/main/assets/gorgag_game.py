@@ -1,40 +1,38 @@
 # -*- coding: utf-8 -*-
-"""
-گورگگ — بازی گروهی نقش مخفی برای VYRO
+"""گورگگ: بازی نقش مخفی گروهی برای VYRO.
 دستور گروه: /gorgag
-ورود خصوصی: /start join_CODE یا ارسال کد اتاق
+فرمان‌های پیوی: /start join_CODE ، /act NUMBER ، /vote NUMBER ، /status
 """
-import os, json, time, random, urllib.request, urllib.error
+import os, json, time, random, urllib.request
 
 STATE_FILE = os.path.join(DOWNLOAD_DIR, "gorgag_rooms.json")
-MIN_PLAYERS = 5
-MAX_PLAYERS = 11
-ROOM_SECONDS = 90
-API_TIMEOUT = 12
+MIN_PLAYERS, MAX_PLAYERS = 5, 11
+ROOM_SECONDS, PHASE_SECONDS, API_TIMEOUT = 90, 45, 12
 
 def _load():
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else {"rooms": {}}
+            value = json.load(f)
+            return value if isinstance(value, dict) else {"rooms": {}}
     except Exception:
         return {"rooms": {}}
 
 def _save(state):
-    tmp = STATE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    temp = STATE_FILE + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(tmp, STATE_FILE)
+    os.replace(temp, STATE_FILE)
 
 def _api(method, payload):
     if BOT_PLATFORM == "telegram":
         url = "https://api.telegram.org/bot" + BOT_TOKEN + "/" + method
     else:
         url = "https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/" + method
-    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+    request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=API_TIMEOUT) as res:
-        data = json.loads(res.read().decode("utf-8"))
+    with urllib.request.urlopen(request, timeout=API_TIMEOUT) as response:
+        data = json.loads(response.read().decode("utf-8"))
     if BOT_PLATFORM == "telegram":
         if not data.get("ok"):
             raise RuntimeError(data.get("description", "خطای API"))
@@ -43,22 +41,14 @@ def _api(method, payload):
         raise RuntimeError(data.get("status_det") or data.get("message") or "خطای API روبیکا")
     return data.get("data") or data
 
-def _send(chat, text, markup=None):
-    payload = {"chat_id": str(chat), "text": text}
+def _send(chat, message, markup=None):
+    payload = {"chat_id": str(chat), "text": message}
     if markup:
         if BOT_PLATFORM == "telegram":
             payload["reply_markup"] = markup
         else:
             payload.update(markup)
     return _api("sendMessage", payload)
-
-def _edit(chat, message_id, text):
-    if not message_id:
-        return
-    if BOT_PLATFORM == "telegram":
-        _api("editMessageText", {"chat_id": str(chat), "message_id": message_id, "text": text})
-    else:
-        _api("editMessageText", {"chat_id": str(chat), "message_id": str(message_id), "text": text})
 
 def _bot_username():
     try:
@@ -69,17 +59,14 @@ def _bot_username():
 
 def _is_group(chat):
     value = str(chat)
-    if BOT_PLATFORM == "telegram":
-        return value.startswith("-")
-    return value.startswith("g") or value.startswith("g0")
+    return value.startswith("-") if BOT_PLATFORM == "telegram" else value.startswith("g")
 
 def _new_room(group):
     state = _load()
     rooms = state.setdefault("rooms", {})
-    # One open registration room per group; old rooms remain isolated.
-    for room in rooms.values():
-        if room.get("group") == str(group) and room.get("status") == "open":
-            return None, "برای این گروه از قبل یک اتاق در حال ثبت‌نام وجود دارد."
+    for old in rooms.values():
+        if old.get("group") == str(group) and old.get("status") in ("open", "started"):
+            return None, "این گروه همین حالا یک اتاق فعال دارد."
     code = "GG-" + str(random.randint(1000, 9999))
     while code in rooms:
         code = "GG-" + str(random.randint(1000, 9999))
@@ -89,112 +76,316 @@ def _new_room(group):
     rooms[code] = room
     _save(state)
     username = _bot_username()
-    if BOT_PLATFORM == "telegram" and username:
-        url = "https://t.me/" + username + "?start=join_" + code
-        markup = {"inline_keyboard": [[{"text": "🎮 ورود به اتاق بازی", "url": url}]]}
-    elif BOT_PLATFORM == "rubika" and username:
-        url = "https://rubika.ir/" + username + "?start=join_" + code
+    markup = None
+    if username and BOT_PLATFORM == "telegram":
+        markup = {"inline_keyboard": [[{"text": "🎮 ورود به اتاق بازی",
+            "url": "https://t.me/" + username + "?start=join_" + code}]]}
+    elif username and BOT_PLATFORM == "rubika":
         markup = {"chat_keypad_type": "Inline", "chat_keypad": {"rows": [
-            {"buttons": [{"id": "gorgag_join", "type": "Link", "button_text": "🎮 ورود به اتاق بازی", "button_link": url}]}
+            {"buttons": [{"id": "gorgag_join", "type": "Link", "button_text": "🎮 ورود به اتاق بازی",
+                "button_link": "https://rubika.ir/" + username + "?start=join_" + code}]}
         ]}}
-    else:
-        markup = None
-    text = ("🐺 گورگگ | اتاق جدید ساخته شد\n\n"
-        "کد اتاق: " + code + "\n"
-        "بازیکنان: 0 از 11\n"
-        "حداقل برای شروع: 5 نفر\n"
-        "زمان ثبت‌نام: 90 ثانیه\n\n"
-        "برای ورود، دکمه را بزن و در پیوی ربات کد اتاق را ارسال کن.\n"
-        "با رسیدن به 11 بازیکن، شمارش معکوس 3 ثانیه‌ای شروع می‌شود.")
+    message = ("🐺 گورگگ | اتاق جدید\n\nکد اتاق: " + code +
+        "\nبازیکنان: 0 از 11\nحداقل شروع: 5 نفر\nمهلت ثبت‌نام: 90 ثانیه\n\n"
+        "برای ورود، دکمه را بزن و کد را در پیوی ربات بفرست.")
     try:
-        _send(group, text, markup)
+        _send(group, message, markup)
     except Exception as exc:
-        rooms[code]["status"] = "error"
+        room["status"] = "error"
         _save(state)
-        return None, "ساخت پیام اتاق ناموفق بود: " + str(exc)[:180]
+        return None, "ارسال پیام اتاق ناموفق بود: " + str(exc)[:160]
     return code, None
 
-def _role_set(count):
-    # Role names and duties are original to Gorgag.
+def _make_roles(count):
+    # For 5-6 players: one wolf. From 7 players: two wolves.
     roles = [
-        ("گرگ‌سالار", "عضو گروه گرگ‌ها هستی. شب‌ها با گرگ‌ها یک نفر را انتخاب کنید."),
-        ("ردگیر", "هر شب نام یک بازیکن را برای بررسی انتخاب کن؛ نتیجه فقط برای تو ارسال می‌شود."),
-        ("درمانگر", "هر شب می‌توانی از یک بازیکن در برابر حذف محافظت کنی."),
-        ("سپربان", "یک‌بار در بازی می‌توانی از خودت محافظت کنی."),
+        ("گرگ‌سالار", "شب‌ها با فرمان /act شماره، یک بازیکن را برای حذف انتخاب کن."),
+        ("ردگیر", "شب‌ها با /act شماره، نقش یک بازیکن را بررسی کن."),
+        ("درمانگر", "شب‌ها با /act شماره، از یک بازیکن محافظت کن."),
+        ("سپربان", "یک‌بار در بازی با /act self از خودت محافظت کن.")
     ]
     if count >= 7:
-        roles.append(("سایه‌رو", "هم‌تیمی گرگ‌سالار هستی؛ شب‌ها در انتخاب هدف همراهی کن."))
-    roles += [("آبادی‌نشین", "قدرت ویژه نداری؛ با گفت‌وگو و رأی‌دادن هویت گرگ‌ها را پیدا کن.")
-        for _ in range(max(0, count - len(roles)))]
+        roles.append(("سایه‌رو", "هم‌تیمی گرگ‌سالار هستی؛ شب‌ها با /act شماره هدف گرگ‌ها را ثبت کن."))
+    roles.extend([("آبادی‌نشین", "قدرت شبانه نداری؛ روزها با /vote شماره رأی بده.")
+        for _ in range(max(0, count - len(roles)))])
     return roles[:count]
 
+def _alive(room):
+    return [p for p in room.get("players", []) if p.get("alive", True)]
+
+def _player_list(room):
+    return "\n".join(str(i) + ". " + p.get("name", "بازیکن")
+        for i, p in enumerate(room.get("players", []), 1) if p.get("alive", True))
+
+def _finish(room, winner):
+    room["status"] = "finished"
+    room["winner"] = winner
+    room["finished"] = time.time()
+    _send(room["group"], "🏁 بازی گورگگ تمام شد!\nبرنده: " + winner +
+        "\n\n" + _player_list(room) + "\n\nبرای بازی تازه دوباره /gorgag را بزنید.")
+
+def _check_winner(room):
+    alive = _alive(room)
+    wolves = [p for p in alive if p.get("team") == "wolves"]
+    towns = [p for p in alive if p.get("team") != "wolves"]
+    if not wolves:
+        _finish(room, "آبادی‌نشین‌ها 🎉")
+        return True
+    if len(wolves) >= len(towns):
+        _finish(room, "گرگ‌ها 🐺")
+        return True
+    return False
+
+def _begin_night(room):
+    room["phase"] = "night"
+    room["phase_deadline"] = time.time() + PHASE_SECONDS
+    room["actions"] = {}
+    _send(room["group"], "🌙 شب آغاز شد. بازیکنان زنده، فرمان شبانه خود را در پیوی ربات و با قالب /act شماره ارسال کنند. زمان: ۴۵ ثانیه.")
+    for p in _alive(room):
+        role = p.get("role", "")
+        if role == "سپربان" and p.get("shield_used"):
+            continue
+        if role in ("گرگ‌سالار", "سایه‌رو"):
+            instruction = "هدف گرگ‌ها را با /act شماره انتخاب کن."
+        elif role == "ردگیر":
+            instruction = "برای بررسی نقش یک نفر بفرست: /act شماره"
+        elif role == "درمانگر":
+            instruction = "برای محافظت از یک نفر بفرست: /act شماره"
+        elif role == "سپربان":
+            instruction = "برای استفاده از سپر خودت بفرست: /act self"
+        else:
+            instruction = "این نقش توانایی شبانه ندارد."
+        try:
+            _send(p["chat"], "🌙 شب شروع شد.\n" + instruction + "\nفهرست بازیکنان:\n" + _player_list(room))
+        except Exception:
+            pass
+
+def _begin_day(room, announcement):
+    room["phase"] = "day"
+    room["phase_deadline"] = time.time() + PHASE_SECONDS
+    room["votes"] = {}
+    _send(room["group"], announcement + "\n\n☀️ روز آغاز شد؛ برای رأی‌دادن در پیوی ربات بنویس /vote شماره\nزمان رأی‌گیری: ۴۵ ثانیه\n\nبازیکنان زنده:\n" + _player_list(room))
+
+def _resolve_night(room):
+    alive = _alive(room)
+    actions = room.get("actions", {})
+    wolf_votes = {}
+    for p in alive:
+        if p.get("team") == "wolves":
+            target = actions.get(p["chat"])
+            if target and target != p["chat"]:
+                wolf_votes[target] = wolf_votes.get(target, 0) + 1
+    victim_chat = None
+    if wolf_votes:
+        high = max(wolf_votes.values())
+        choices = [key for key, value in wolf_votes.items() if value == high]
+        victim_chat = random.choice(choices)
+    protected = set()
+    tracker_results = []
+    for p in alive:
+        target = actions.get(p["chat"])
+        if p.get("role") == "درمانگر" and target:
+            protected.add(target)
+        elif p.get("role") == "سپربان" and target == p["chat"]:
+            protected.add(p["chat"])
+            p["shield_used"] = True
+        elif p.get("role") == "ردگیر" and target:
+            found = next((x for x in alive if x["chat"] == target), None)
+            if found:
+                tracker_results.append((p["chat"], found.get("name", "بازیکن"),
+                    "گرگ" if found.get("team") == "wolves" else "آبادی"))
+    for chat, name, result in tracker_results:
+        try:
+            _send(chat, "🔎 نتیجه ردگیری: " + name + " در تیم " + result + " است.")
+        except Exception:
+            pass
+    if victim_chat and victim_chat not in protected:
+        victim = next((p for p in alive if p["chat"] == victim_chat), None)
+        if victim:
+            victim["alive"] = False
+            announcement = "🐺 صبح شد؛ " + victim.get("name", "یک بازیکن") + " از بازی حذف شد."
+    elif victim_chat and victim_chat in protected:
+        announcement = "☀️ صبح شد؛ حمله گرگ‌ها با موفقیت خنثی شد و کسی حذف نشد."
+    else:
+        announcement = "☀️ صبح شد؛ دیشب کسی حذف نشد."
+    if _check_winner(room):
+        return
+    _begin_day(room, announcement)
+
+def _resolve_day(room):
+    votes = room.get("votes", {})
+    counts = {}
+    for voter, target in votes.items():
+        if any(p["chat"] == voter and p.get("alive", True) for p in room["players"]) and any(
+            p["chat"] == target and p.get("alive", True) for p in room["players"]):
+            counts[target] = counts.get(target, 0) + 1
+    announcement = "🗳 رأی‌گیری تمام شد؛ کسی حذف نشد."
+    if counts:
+        high = max(counts.values())
+        winners = [chat for chat, value in counts.items() if value == high]
+        if len(winners) == 1:
+            target = winners[0]
+            player = next(p for p in room["players"] if p["chat"] == target)
+            player["alive"] = False
+            announcement = "⚖️ " + player.get("name", "بازیکن") + " با رأی گروه از بازی خارج شد."
+        else:
+            announcement = "⚖️ رأی‌ها مساوی شد؛ هیچ‌کس حذف نشد."
+    if _check_winner(room):
+        return
+    _begin_night(room)
+    _send(room["group"], announcement)
+
 def _start_room(state, room):
-    room["status"] = "started"
-    room["started"] = time.time()
     players = room["players"]
-    roles = _role_set(len(players))
+    roles = _make_roles(len(players))
     random.shuffle(roles)
     for player, role in zip(players, roles):
-        private_chat = player.get("chat")
-        if not private_chat:
-            continue
-        msg = ("🐺 گورگگ شروع شد!\n\n"
-            "🎭 نقش تو: " + role[0] + "\n\n"
-            "📜 وظیفه: " + role[1] + "\n\n"
-            "نقشت را محرمانه نگه دار؛ در گروه درباره آن چیزی نگو.")
+        player["role"], player["alive"] = role[0], True
+        player["team"] = "wolves" if role[0] in ("گرگ‌سالار", "سایه‌رو") else "town"
+        player["shield_used"] = False
+    room["status"] = "started"
+    room["started"] = time.time()
+    room["round"] = 1
+    room["phase"] = "night"
+    room["phase_deadline"] = time.time() + PHASE_SECONDS
+    room["actions"] = {}
+    for player, role in zip(players, roles):
         try:
-            _send(private_chat, msg)
+            _send(player["chat"], "🐺 بازی گورگگ شروع شد!\n\n🎭 نقش تو: " + role[0] +
+                "\n📜 وظیفه: " + role[1] + "\n\nنقشت را محرمانه نگه دار.")
             player["role_sent"] = True
         except Exception as exc:
             player["role_sent"] = False
-            player["delivery_error"] = str(exc)[:120]
-    _send(room["group"], "🐺 بازی گورگگ آغاز شد!\nثبت‌نام بسته شد. نقش‌ها در پیوی ارسال شدند.\nبازیکنان: " + str(len(players)))
-    room["roles_assigned"] = True
+            player["delivery_error"] = str(exc)[:100]
+    _send(room["group"], "🐺 بازی گورگگ آغاز شد!\nنقش‌ها در پیوی ارسال شدند.\n\n" +
+        "فهرست بازیکنان:\n" + _player_list(room) +
+        "\n\n🌙 شب اول شروع شد. فرمان‌های نقش‌ها در پیوی ارسال شدند؛ مهلت هر مرحله ۴۵ ثانیه است.")
+    for player in players:
+        try:
+            role = player["role"]
+            tip = ("/act شماره" if role in ("گرگ‌سالار", "سایه‌رو", "ردگیر", "درمانگر")
+                else ("/act self" if role == "سپربان" else "در روز /vote شماره"))
+            _send(player["chat"], "🌙 شب اول شروع شد.\nفرمان: " + tip +
+                "\nفهرست بازیکنان:\n" + _player_list(room))
+        except Exception:
+            pass
 
-def _join(code, private_chat, user_id, display):
+def _join(code, private_chat):
     state = _load()
     room = state.get("rooms", {}).get(code)
     if not room or room.get("status") != "open":
-        return "این کد اتاق معتبر نیست یا ثبت‌نام آن تمام شده است."
+        return "کد اتاق معتبر نیست یا ثبت‌نام تمام شده است."
     if time.time() >= room.get("deadline", 0):
-        return "زمان ثبت‌نام این اتاق تمام شده است."
+        return "مهلت ثبت‌نام تمام شده است."
     players = room["players"]
-    if any(p.get("user") == str(user_id) or p.get("chat") == str(private_chat) for p in players):
-        return "تو قبلاً در این اتاق ثبت‌نام کرده‌ای."
+    if any(p.get("chat") == str(private_chat) for p in players):
+        return "قبلاً در این اتاق ثبت‌نام کرده‌ای."
     if len(players) >= MAX_PLAYERS:
-        return "ظرفیت این اتاق تکمیل شده است."
-    players.append({"user": str(user_id), "chat": str(private_chat), "name": display[:50]})
+        return "ظرفیت اتاق تکمیل است."
+    players.append({"user": str(private_chat), "chat": str(private_chat),
+        "name": "بازیکن " + str(len(players) + 1)})
     _save(state)
-    _send(room["group"], "✅ یک بازیکن به اتاق " + code + " پیوست.\n👥 ظرفیت: " + str(len(players)) + " از 11")
+    _send(room["group"], "✅ یک بازیکن وارد اتاق " + code + " شد.\nظرفیت: " +
+        str(len(players)) + " از 11")
     if len(players) == MAX_PLAYERS:
         room["countdown_started"] = True
         _save(state)
-        for n in (3, 2, 1):
-            _send(room["group"], "⏳ شروع بازی گورگگ: " + str(n))
+        for number in (3, 2, 1):
+            _send(room["group"], "⏳ شروع بازی: " + str(number))
             time.sleep(1)
         latest = _load()
         current = latest.get("rooms", {}).get(code)
-        if current and current.get("status") == "open" and len(current.get("players", [])) >= MIN_PLAYERS:
+        if current and current.get("status") == "open" and len(current["players"]) >= MIN_PLAYERS:
             _start_room(latest, current)
             _save(latest)
-    return "ثبت‌نامت با موفقیت انجام شد!\nاتاق: " + code + "\nبازیکنان: " + str(len(players)) + " از 11"
+    return "ثبت‌نام موفق بود!\nکد: " + code + "\nبازیکنان: " + str(len(players)) + " از 11"
+
+def _find_private_room(chat):
+    state = _load()
+    for room in reversed(list(state.get("rooms", {}).values())):
+        if room.get("status") == "started" and any(
+            p.get("chat") == str(chat) for p in room.get("players", [])):
+            return state, room
+    return state, None
+
+def _player_by_number(room, number):
+    players = room.get("players", [])
+    if number < 1 or number > len(players):
+        return None
+    player = players[number - 1]
+    return player if player.get("alive", True) else None
+
+def _private_command(msg, chat):
+    state, room = _find_private_room(chat)
+    if not room:
+        return None
+    player = next((p for p in room["players"] if p["chat"] == str(chat)), None)
+    if not player or not player.get("alive", True):
+        return "از بازی خارج شده‌ای."
+    if msg == "/status":
+        return "وضعیت: " + room.get("phase", "نامشخص") + "\nدور: " + str(room.get("round", 1)) + \
+            "\nبازیکنان زنده:\n" + _player_list(room)
+    if msg.startswith("/act "):
+        if room.get("phase") != "night":
+            return "الان شب نیست؛ فرمان شبانه فقط در مرحله شب پذیرفته می‌شود."
+        role = player.get("role")
+        if role not in ("گرگ‌سالار", "سایه‌رو", "ردگیر", "درمانگر", "سپربان"):
+            return "نقش تو توانایی شبانه ندارد."
+        raw = msg.split(None, 1)[1].strip().lower()
+        if role == "سپربان":
+            if player.get("shield_used"):
+                return "سپر یک‌بار مصرفت قبلاً استفاده شده است."
+            if raw != "self":
+                return "فرمان درست برای سپربان: /act self"
+            target = str(chat)
+        else:
+            try:
+                number = int(raw)
+            except Exception:
+                return "شماره بازیکن را درست وارد کن؛ نمونه: /act 3"
+            target_player = _player_by_number(room, number)
+            if not target_player:
+                return "شماره بازیکن معتبر نیست یا آن بازیکن حذف شده است."
+            target = target_player["chat"]
+            if target == str(chat):
+                return "نمی‌توانی خودت را انتخاب کنی."
+            if role in ("گرگ‌سالار", "سایه‌رو") and target_player.get("team") == "wolves":
+                return "گرگ‌ها نمی‌توانند هم‌تیمی خود را هدف بگیرند."
+        room.setdefault("actions", {})[str(chat)] = target
+        _save(state)
+        return "✅ انتخاب شبانه‌ات ثبت شد."
+    if msg.startswith("/vote "):
+        if room.get("phase") != "day":
+            return "رأی‌گیری فقط در مرحله روز فعال است."
+        try:
+            number = int(msg.split(None, 1)[1].strip())
+        except Exception:
+            return "فرمان درست: /vote 3"
+        target_player = _player_by_number(room, number)
+        if not target_player or target_player["chat"] == str(chat):
+            return "شماره بازیکن معتبر نیست؛ نمی‌توانی به خودت رأی بدهی."
+        room.setdefault("votes", {})[str(chat)] = target_player["chat"]
+        _save(state)
+        return "🗳 رأی تو ثبت شد. تا پایان مهلت می‌توانی رأی را تغییر بدهی."
+    return None
 
 def _tick():
     state = _load()
     changed = False
     now = time.time()
     for room in list(state.get("rooms", {}).values()):
-        if room.get("status") != "open":
-            continue
-        if room.get("countdown_started"):
-            continue
-        if now >= room.get("deadline", 0):
-            count = len(room.get("players", []))
-            if count >= MIN_PLAYERS:
+        if room.get("status") == "open" and not room.get("countdown_started") and now >= room.get("deadline", 0):
+            if len(room.get("players", [])) >= MIN_PLAYERS:
                 _start_room(state, room)
             else:
                 room["status"] = "cancelled"
-                _send(room["group"], "⏰ زمان ثبت‌نام گورگگ تمام شد؛ چون کمتر از 5 بازیکن ثبت‌نام کردند، اتاق لغو شد.")
+                _send(room["group"], "⏰ مهلت تمام شد؛ چون کمتر از ۵ نفر ثبت‌نام کردند، اتاق لغو شد.")
+            changed = True
+        elif room.get("status") == "started" and now >= room.get("phase_deadline", now + 1):
+            if room.get("phase") == "night":
+                _resolve_night(room)
+            elif room.get("phase") == "day":
+                _resolve_day(room)
             changed = True
     if changed:
         _save(state)
@@ -210,14 +401,17 @@ def handle_message(text):
     if msg.startswith("/start"):
         payload = msg.partition(" ")[2].strip()
         if payload.startswith("join_"):
-            code = payload[5:].upper()
-            return "TEXT:" + _join(code, CHAT_ID, CHAT_ID, "بازیکن")
-        return "TEXT:به گورگگ خوش آمدی! برای ورود، کد اتاق را از گروه دریافت کن و همین‌جا بفرست."
-    if msg.lower().startswith("/gorgag") or msg.lower().startswith("/gorgag@") or msg.startswith("!گورگگ") or msg.startswith("/گورگگ"):
+            return "TEXT:" + _join(payload[5:].upper(), CHAT_ID)
+        return "TEXT:به گورگگ خوش آمدی! کد اتاق را از گروه دریافت کن و همین‌جا بفرست."
+    if msg.lower().startswith("/gorgag") or msg.startswith("!گورگگ") or msg.startswith("/گورگگ"):
         if not _is_group(CHAT_ID):
             return "TEXT:ساخت اتاق فقط داخل گروه امکان‌پذیر است."
         code, error = _new_room(CHAT_ID)
         return "TEXT:" + error if error else "SILENT:"
     if msg.upper().startswith("GG-"):
-        return "TEXT:" + _join(msg.upper(), CHAT_ID, CHAT_ID, "بازیکن")
+        return "TEXT:" + _join(msg.upper(), CHAT_ID)
+    if msg in ("/status",) or msg.startswith("/act ") or msg.startswith("/vote "):
+        result = _private_command(msg, CHAT_ID)
+        if result is not None:
+            return "TEXT:" + result
     return "SILENT:"

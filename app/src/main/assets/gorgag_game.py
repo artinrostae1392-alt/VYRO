@@ -5,6 +5,13 @@
 """
 import os, json, time, random, urllib.request
 
+# VYRO custom-code entry point: exact one-argument signature.
+def handle_message(text):
+    try:
+        return _handle_message(text)
+    except Exception as exc:
+        return "TEXT:خطای گورگگ: " + str(exc)[:250]
+
 STATE_FILE = os.path.join(DOWNLOAD_DIR, "gorgag_rooms.json")
 MIN_PLAYERS, MAX_PLAYERS = 5, 11
 ROOM_SECONDS, PHASE_SECONDS, API_TIMEOUT = 90, 45, 12
@@ -483,7 +490,7 @@ def _tick():
     if changed:
         _save(state)
 
-def handle_message(text):
+def _handle_message(text):
     msg = (text or "").strip()
     if msg == "__VYRO_SCHEDULE_TICK__":
         try:

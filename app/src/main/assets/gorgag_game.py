@@ -103,11 +103,12 @@ def _keyboard(message, rows):
 
 def _room_by_player(state, chat_id):
     wanted = str(chat_id)
-    for room in state["rooms"].values():
-        if room.get("status") in ("open", "playing"):
-            if any(str(p.get("chat")) == wanted for p in room.get("players", [])):
-                return room
-    return None
+    active = [r for r in state["rooms"].values() if r.get("status") in ("open", "playing")]
+    for room in active:
+        if any(str(p.get("chat")) == wanted for p in room.get("players", [])):
+            return room
+    # Group commands such as /players and /status must resolve the room by group ID too.
+    return next((r for r in active if str(r.get("group")) == wanted), None)
 
 def _alive(room):
     return [p for p in room.get("players", []) if p.get("alive")]
@@ -117,6 +118,22 @@ def _player_index(room, player):
 
 def _player_label(room, player):
     return str(_player_index(room, player)) + ". " + player.get("name", "بازیکن")
+
+def _bot_invite_link(code):
+    """Build a Rubika bot start link from the bot's own getMe identity."""
+    try:
+        info = _api("getMe", {})
+        if isinstance(info.get("bot"), dict):
+            info = info["bot"]
+        share = str(info.get("share_url") or "").strip()
+        username = str(info.get("username") or "").strip().lstrip("@")
+        base = share or (("https://rubika.ir/" + username) if username else "")
+        if not base:
+            return ""
+        separator = "&" if "?" in base else "?"
+        return base + separator + "start=" + code
+    except Exception:
+        return ""
 
 def _create(group_id):
     state = _load()
@@ -132,10 +149,16 @@ def _create(group_id):
         "created": time.time()
     }
     _save(state)
-    return ("🐺 اتاق گورگگ ساخته شد!\nکد ورود: " + code +
-        "\nهر بازیکن باید ابتدا پیوی ربات را باز کند و کد را همان‌جا بفرستد.\n"
-        "۵ تا ۱۵ بازیکن • مهلت ثبت‌نام: ۹۰ ثانیه\n"
-        "مدیر گروه می‌تواند /startgame را برای شروع زودتر بفرستد.")
+    invite = _bot_invite_link(code)
+    message = ("🐺 اتاق گورگگ ساخته شد!\n"
+        "👥 بازیکنان: 0/15\n"
+        "⏳ مهلت ورود: ۹۰ ثانیه\n"
+        "برای شروع زودتر، مدیر گروه /startgame را بفرستد.")
+    if invite:
+        message += "\n\n🔗 لینک ورود مستقیم:\n" + invite + "\nبا بازکردن لینک و زدن شروع، به همین اتاق اضافه می‌شوی."
+    else:
+        message += "\n\nکد ورود: " + code + "\nفعلاً لینک اختصاصی ساخته نشد؛ کد را در پیوی ربات بفرست."
+    return message
 
 def _join(code, private_id):
     state = _load()
@@ -459,18 +482,26 @@ def _tick():
     if changed:
         _save(state)
 
+def _main_keyboard(message="🐺 منوی گورگگ"):
+    return _keyboard(message, [
+        ["🎮 ساخت اتاق", "📖 راهنما"],
+        ["👥 بازیکنان", "🎭 فهرست نقش‌ها"],
+        ["🎯 انتخاب", "📊 وضعیت بازی"]
+    ])
+
 def _route(message):
     chat_id = _env("CHAT_ID")
     if message == "__VYRO_SCHEDULE_TICK__":
         _tick()
         return "SILENT:"
-    if message in ("/start", "شروع"):
-        return "TEXT:🐺 به گورگگ روبیکا خوش آمدی!\nبرای راهنما /help را بفرست.\nبرای ورود به بازی، کد اتاق را در همین پیوی ارسال کن."
-    if message in ("/help", "/راهنما"):
-        return ("TEXT:راهنمای گورگگ\nدر گروه: /gorgag برای ساخت اتاق\n"
-                "در پیوی: کد GG-1234 برای ورود\n/action برای دیدن دکمه‌های نقش\n"
-                "/players برای دیدن بازیکنان\n/startgame برای شروع زودتر توسط سازنده اتاق")
-    if message.lower() in ("/gorgag", "ساخت اتاق"):
+    if message in ("/start", "شروع", "منوی اصلی", "🏠 منوی اصلی"):
+        return _main_keyboard("🐺 به گورگگ خوش آمدی!\nاز دکمه‌های زیر استفاده کن. برای ورود با لینک دعوت، دکمه شروع را بزن.")
+    if message in ("/help", "/راهنما", "📖 راهنما"):
+        return _keyboard("📖 راهنمای گورگگ\nدر گروه: «ساخت اتاق»\nدر پیوی: لینک دعوت یا کد GG-1234\nبرای رأی و توانایی نقش: «انتخاب»\nبرای دیدن بازیکنان: «بازیکنان»", [
+            ["🎮 ساخت اتاق", "👥 بازیکنان"],
+            ["🎭 فهرست نقش‌ها", "🏠 منوی اصلی"]
+        ])
+    if message.lower() in ("/gorgag", "ساخت اتاق", "🎮 ساخت اتاق"):
         return "TEXT:" + _create(chat_id)
     code_match = re.search(r"GG-\d{4}", message.upper())
     if code_match:
@@ -496,14 +527,14 @@ def _route(message):
         _start(state, room)
         _save(state)
         return "TEXT:بازی شروع شد."
-    if message.lower() in ("/players", "بازیکنان"):
+    if message.lower() in ("/players", "بازیکنان", "👥 بازیکنان"):
         if not room:
             return "TEXT:در بازی فعالی عضو نیستی."
         lines = ["👥 بازیکنان اتاق " + room["code"] + ":"]
         for p in room["players"]:
             lines.append(_player_label(room, p) + (" 🟢" if p.get("alive") else " ⚫"))
         return "TEXT:" + "\n".join(lines)
-    if message.lower() in ("/rolelist", "نقش‌ها"):
+    if message.lower() in ("/rolelist", "نقش‌ها", "🎭 فهرست نقش‌ها"):
         return "TEXT:نقش‌های گورگگ (۱۵ نقش):\n" + "\n".join(
             "• " + role + ": " + ROLE_INFO[role] for role in ROLE_ORDER)
     if not room:
@@ -513,7 +544,7 @@ def _route(message):
     player = next((p for p in room["players"] if str(p["chat"]) == chat_id), None)
     if not player:
         return "SILENT:"
-    if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی"):
+    if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):
         if room.get("status") != "playing":
             return "TEXT:بازی هنوز شروع نشده است."
         if not player.get("alive") and not (player.get("role") == "شکارچی بره" and room.get("hunter_pending") == chat_id):
@@ -543,6 +574,6 @@ def _route(message):
         if action_type == "شکار:" and room.get("hunter_pending") != chat_id:
             return "TEXT:توانایی شکار برای تو فعال نیست."
         return _apply_action(state, room, player, target)
-    if message == "/status":
-        return "TEXT:مرحله: " + str(room.get("phase", "ثبت‌نام")) + "\nبازیکنان: " + str(len(room["players"]))
+    if message in ("/status", "📊 وضعیت بازی"):
+        return "TEXT:مرحله: " + str(room.get("phase", "ثبت‌نام")) + "\nبازیکنان: " + str(len(room["players"])) + "/15"
     return "SILENT:"

@@ -177,6 +177,24 @@ def _player_index(room, player):
 def _player_label(room, player):
     return str(_player_index(room, player)) + ". " + player.get("name", "بازیکن")
 
+def _get_user_display_name(chat_id):
+    try:
+        profile = _api("getChat", {"chat_id": str(chat_id)})
+        chat = profile.get("chat") if isinstance(profile, dict) else None
+        if not isinstance(chat, dict):
+            chat = profile if isinstance(profile, dict) else {}
+        first = str(chat.get("first_name") or "").strip()
+        last = str(chat.get("last_name") or "").strip()
+        full = " ".join(x for x in (first, last) if x)
+        if full:
+            return full[:40]
+        username = str(chat.get("username") or "").strip().lstrip("@")
+        if username:
+            return ("@" + username)[:40]
+    except Exception:
+        pass
+    return str(_env("SENDER_NAME", "")).strip()[:40]
+
 def _bot_invite_link(code):
     """Build a Rubika bot start link from the bot's own getMe identity."""
     try:
@@ -194,6 +212,9 @@ def _bot_invite_link(code):
         return ""
 
 def _create(group_id):
+    group_id = str(group_id)
+    if group_id.startswith("u0") or group_id.startswith("c0"):
+        return "🎮 ساخت اتاق فقط داخل گروه روبیکا امکان‌پذیر است؛ منوی ساخت اتاق را در پیوی استفاده نکن."
     state = _load()
     for room in state["rooms"].values():
         if room.get("group") == str(group_id) and room.get("status") in ("open", "playing"):
@@ -238,7 +259,7 @@ def _join(code, private_id):
         return "تو هم‌اکنون عضو اتاق " + str(existing_room.get("code")) + " هستی؛ ابتدا از آن خارج شو."
     if len(players) >= MAX_PLAYERS:
         return "ظرفیت اتاق تکمیل است."
-    display_name = str(_env("SENDER_NAME", "")).strip()
+    display_name = _get_user_display_name(private_id)
     if not display_name:
         display_name = "بازیکن " + str(len(players) + 1)
     display_name = display_name.replace(chr(13), " ").replace(chr(10), " ")[:40].strip()

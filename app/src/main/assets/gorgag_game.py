@@ -510,6 +510,7 @@ def _apply_action(state, room, player, target):
             return "TEXT:توانایی نجاتت قبلاً استفاده شده است."
         room["night_saved"] = target_id
         player["used"].append("rescue")
+        player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."
     elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره"):
         is_wolf = target.get("role") in WOLF_ROLES
@@ -592,13 +593,14 @@ def _tick():
                 room.pop("judge_choices", None)
                 _send(room["group"], "⌛ زمان قاضی تمام شد؛ رأی مساوی بدون حذف پایان یافت.")
                 _begin_night(room, now=now)
-            if room.get("status") == "playing":
-                remaining = max(0, int(room.get("phase_until", 0) - now))
-                warning_key = str(room.get("phase")) + ":" + str(room.get("round", 1))
-                if 0 < remaining <= 30 and room.get("phase_notice_key") != warning_key:
-                    _send(room["group"], "⏳ کمتر از ۳۰ ثانیه تا پایان مرحله «" + str(room.get("phase")) + "» باقی مانده است.")
-                    room["phase_notice_key"] = warning_key
             changed = True
+        if room.get("status") == "playing":
+            remaining = max(0, int(room.get("phase_until", 0) - now))
+            warning_key = str(room.get("phase")) + ":" + str(room.get("round", 1))
+            if 0 < remaining <= 30 and room.get("phase_notice_key") != warning_key:
+                _send(room["group"], "⏳ کمتر از ۳۰ ثانیه تا پایان مرحله «" + str(room.get("phase")) + "» باقی مانده است.")
+                room["phase_notice_key"] = warning_key
+                changed = True
     if changed:
         _save(state)
 

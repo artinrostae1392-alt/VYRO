@@ -52,6 +52,13 @@ open class BotService : Service() {
     private val processedRubikaMessageIds = LinkedHashSet<String>()
     private val channelId = "vyro_bot_$serviceSlot"
 
+    private fun publishServiceState(event: String) {
+        sendBroadcast(Intent(ACTION_VYRO_SERVICE_STATE).setPackage(packageName)
+            .putExtra("slot", serviceSlot)
+            .putExtra("account_id", accountId)
+            .putExtra("event", event))
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Keep service creation fast: Android requires foreground promotion
@@ -78,6 +85,7 @@ open class BotService : Service() {
             .putString(platformKey, platform).putString(nameKey, accountName)
             .putBoolean(activeKey, true).putBoolean(runningKey, false)
             .putString(detailKey, "در حال بررسی اتصال…").apply()
+        publishServiceState("starting")
         if (running.compareAndSet(false, true)) Thread { pollLoop() }.start()
         return START_STICKY
     }
@@ -88,6 +96,7 @@ open class BotService : Service() {
         connectedNow = connected
         getSharedPreferences("instadl", MODE_PRIVATE).edit()
             .putBoolean(runningKey, connected).putString(detailKey, detail).apply()
+        publishServiceState("updated")
         getSystemService(NotificationManager::class.java).notify(notificationId, notification(detail))
     }
 
@@ -1026,6 +1035,7 @@ open class BotService : Service() {
         getSharedPreferences("instadl", MODE_PRIVATE).edit()
             .putBoolean(activeKey, false).putBoolean(runningKey, false)
             .putString(detailKey, "سرویس متوقف است.").apply()
+        publishServiceState("stopped")
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null

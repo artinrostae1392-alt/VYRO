@@ -494,6 +494,8 @@ def handle_message(text):
     if msg.startswith("/start"):
         payload = msg.partition(" ")[2].strip()
         if payload.startswith("join_"):
+            if _is_group(CHAT_ID):
+                return "TEXT:برای ورود به بازی، دکمه ورود را بزن و ربات را در پیوی باز کن."
             return "TEXT:" + _join(payload[5:].upper(), CHAT_ID)
         return "TEXT:به گورگگ خوش آمدی! کد اتاق را از گروه دریافت کن و همین‌جا بفرست."
     if msg.lower().startswith("/gorgag") or msg.startswith("!گورگگ") or msg.startswith("/گورگگ"):
@@ -502,6 +504,8 @@ def handle_message(text):
         code, error = _new_room(CHAT_ID)
         return "TEXT:" + error if error else "SILENT:"
     if msg.upper().startswith("GG-"):
+        if _is_group(CHAT_ID):
+            return "TEXT:کد اتاق را در پیوی ربات بفرست، نه داخل گروه."
         return "TEXT:" + _join(msg.upper(), CHAT_ID)
     if msg.startswith("🎯 ") or msg.startswith("🗳 ") or msg == "🛡 استفاده از سپر":
         result = _private_command(msg, CHAT_ID)

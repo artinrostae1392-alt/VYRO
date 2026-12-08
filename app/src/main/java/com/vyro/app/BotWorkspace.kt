@@ -132,6 +132,62 @@ object BotWorkspace {
         }
     }
 
+    fun readCombinedStats(context: Context, accountIds: List<String>): BotUsageStats {
+        val allUsers = mutableMapOf<String, Long>()
+        val dailyMessages = mutableMapOf<String, Long>()
+        val dailyUsers = mutableMapOf<String, MutableSet<String>>()
+        var totalMessages = 0L
+        var lastSeen = 0L
+        for (accountId in accountIds.distinct()) {
+            val file = analyticsFile(context, accountId)
+            val root = runCatching {
+                if (file.isFile) JSONObject(file.readText(Charsets.UTF_8)) else JSONObject()
+            }.getOrElse { JSONObject() }
+            totalMessages += root.optLong("totalMessages", 0L)
+            lastSeen = maxOf(lastSeen, root.optLong("lastSeen", 0L))
+            val users = root.optJSONObject("users") ?: JSONObject()
+            val userKeys = users.keys()
+            while (userKeys.hasNext()) {
+                val key = userKeys.next()
+                allUsers[key] = maxOf(allUsers[key] ?: 0L, users.optLong(key, 0L))
+            }
+            val days = root.optJSONObject("days") ?: JSONObject()
+            val dayKeys = days.keys()
+            while (dayKeys.hasNext()) {
+                val dayKey = dayKeys.next()
+                val day = days.optJSONObject(dayKey) ?: continue
+                dailyMessages[dayKey] = (dailyMessages[dayKey] ?: 0L) + day.optLong("messages", 0L)
+                val dayUsers = day.optJSONObject("users") ?: JSONObject()
+                val set = dailyUsers.getOrPut(dayKey) { mutableSetOf() }
+                val iterator = dayUsers.keys()
+                while (iterator.hasNext()) set.add(iterator.next())
+            }
+        }
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        val active = allUsers.values.count { it >= cutoff }
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFormatter = SimpleDateFormat("EEE", Locale.getDefault())
+        val calendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -13) }
+        val daily = mutableListOf<DailyUsagePoint>()
+        repeat(14) {
+            val date = calendar.time
+            val key = formatter.format(date)
+            daily.add(DailyUsagePoint(
+                day = labelFormatter.format(date),
+                messages = dailyMessages[key] ?: 0L,
+                uniqueUsers = dailyUsers[key]?.size ?: 0
+            ))
+            calendar.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return BotUsageStats(
+            uniqueUsers = allUsers.size.toLong(),
+            active24h = active,
+            totalMessages = totalMessages,
+            lastSeen = lastSeen,
+            daily = daily
+        )
+    }
+
     fun readStats(context: Context, accountId: String): BotUsageStats {
         val file = analyticsFile(context, accountId)
         val root = runCatching {

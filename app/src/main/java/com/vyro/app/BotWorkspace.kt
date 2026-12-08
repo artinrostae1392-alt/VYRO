@@ -214,12 +214,12 @@ object BotWorkspace {
             daily.add(DailyUsagePoint(
                 day = labelFormatter.format(date),
                 messages = day.optLong("messages", 0L),
-                uniqueUsers = day.optInt("uniqueUsers", 0)
+                uniqueUsers = (day.optJSONObject("users") ?: JSONObject()).length()
             ))
             calendar.add(Calendar.DAY_OF_YEAR, 1)
         }
         return BotUsageStats(
-            uniqueUsers = root.optLong("uniqueUsers", users.length().toLong()),
+            uniqueUsers = users.length().toLong(),
             active24h = active,
             totalMessages = root.optLong("totalMessages", 0L),
             lastSeen = root.optLong("lastSeen", 0L),

@@ -6,6 +6,7 @@ import os
 import json
 import time
 import random
+import re
 import urllib.request
 
 MIN_PLAYERS = 5
@@ -259,14 +260,15 @@ def _route(message):
                 "در پیوی: کد GG-1234 برای ورود\n"
                 "شب: /act شماره\nروز: /vote شماره\n"
                 "وضعیت: /status")
-    if message.lower() == "/gorgag":
-        if not _group(chat_id):
-            return "TEXT:ساخت اتاق فقط داخل گروه امکان‌پذیر است."
+    if message.lower() in ("/gorgag", "ساخت اتاق"):
         return "TEXT:" + _create(chat_id)
-    if message.upper().startswith("GG-"):
-        if _group(chat_id):
-            return "TEXT:کد اتاق را در پیوی ربات بفرست."
-        return "TEXT:" + _join(message.upper(), chat_id)
+
+    # Accept a room code alone or embedded in a shared link/text.
+    code_match = re.search(r"GG-\d{4}", message.upper())
+    if code_match:
+        return "TEXT:" + _join(code_match.group(0), chat_id)
+    if message.lower().startswith("/join"):
+        return "TEXT:کد اتاق را هم بفرست؛ نمونه: /join GG-1234"
 
     state = _load()
     room = _room_by_player(state, chat_id)

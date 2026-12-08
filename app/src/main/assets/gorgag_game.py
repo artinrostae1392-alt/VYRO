@@ -57,6 +57,25 @@ def _bot_username():
     except Exception:
         return ""
 
+def _display_name(chat):
+    # Telegram's getChat returns the real private-chat display name.
+    # Keep a safe fallback for platforms/accounts that do not expose it.
+    try:
+        info = _api("getChat", {"chat_id": str(chat)})
+        if isinstance(info, dict):
+            info = info.get("chat") or info.get("user") or info
+            first = str(info.get("first_name") or info.get("name") or "").strip()
+            last = str(info.get("last_name") or "").strip()
+            username = str(info.get("username") or info.get("user_name") or "").strip().lstrip("@")
+            full = (first + " " + last).strip()
+            if full:
+                return full[:48]
+            if username:
+                return "@" + username[:40]
+    except Exception:
+        pass
+    return "بازیکن"
+
 def _is_group(chat):
     value = str(chat)
     return value.startswith("-") if BOT_PLATFORM == "telegram" else value.startswith("g")
@@ -133,7 +152,9 @@ def _send_choices(room, player, action):
     role = player.get("role", "")
     options = []
     for index, target in enumerate(room.get("players", []), 1):
-        if not target.get("alive", True) or target["chat"] == player["chat"]:
+        if not target.get("alive", True):
+            continue
+        if target["chat"] == player["chat"] and not (action == "act" and role == "دکتر بره"):
             continue
         if action == "act" and role in ("گورگ", "گورگ همراه") and target.get("team") == "wolves":
             continue
@@ -142,9 +163,9 @@ def _send_choices(room, player, action):
     if not options:
         return
     title = "🌙 چه کسی را انتخاب می‌کنی؟" if action == "act" else "☀️ به چه کسی رأی می‌دهی؟"
-    if role == "دکتر بره":
+    if action == "act" and role == "دکتر بره":
         title = "🩺 از کدام بازیکن محافظت می‌کنی؟"
-    elif role == "ردیاب بره":
+    elif action == "act" and role == "ردیاب بره":
         title = "🔎 نقش کدام بازیکن را بررسی می‌کنی؟"
     try:
         _send(player["chat"], title + "\nروی نام بازیکن بزن:", _choice_markup(options))
@@ -155,8 +176,11 @@ def _finish(room, winner):
     room["status"] = "finished"
     room["winner"] = winner
     room["finished"] = time.time()
-    _send(room["group"], "🏁 بازی گورگگ تمام شد!\nبرنده: " + winner +
-        "\n\n" + _player_list(room) + "\n\nبرای بازی تازه دوباره /gorgag را بزنید.")
+    try:
+        _send(room["group"], "🏁 بازی گورگگ تمام شد!\nبرنده: " + winner +
+            "\n\n" + _player_list(room) + "\n\nبرای بازی تازه دوباره /gorgag را بزنید.")
+    except Exception:
+        pass
 
 def _check_winner(room):
     alive = _alive(room)
@@ -265,6 +289,7 @@ def _resolve_day(room):
     if _check_winner(room):
         return
     _send(room["group"], announcement)
+    room["round"] = int(room.get("round", 1)) + 1
     _begin_night(room)
 
 def _start_room(state, room):
@@ -281,6 +306,7 @@ def _start_room(state, room):
     room["phase"] = "night"
     room["phase_deadline"] = time.time() + PHASE_SECONDS
     room["actions"] = {}
+    failed = []
     for player, role in zip(players, roles):
         try:
             _send(player["chat"], "🐑 بازی گورگگ شروع شد!\n\n🎭 نقش تو: " + role[0] + "\n📜 وظیفه: " + role[1] + "\n\nنقشت را محرمانه نگه دار.")
@@ -288,7 +314,31 @@ def _start_room(state, room):
         except Exception as exc:
             player["role_sent"] = False
             player["delivery_error"] = str(exc)[:100]
-    _send(room["group"], "🐑 بازی گورگگ آغاز شد! نقش‌ها در پیوی ارسال شدند.\n\nفهرست بازیکنان:\n" + _player_list(room) + "\n\n🌙 شب اول شروع شد؛ انتخاب‌ها را با دکمه‌های پیوی انجام دهید.")
+            failed.append(player)
+    if failed:
+        room["status"] = "cancelled"
+        room["phase"] = "cancelled"
+        try:
+            _send(room["group"], "⚠️ بازی شروع نشد؛ ارسال نقش برای همه بازیکنان موفق نبود. همه باید ابتدا پیوی ربات را باز کرده و /start را بزنند، سپس اتاق تازه بسازید.")
+        except Exception:
+            pass
+        for player in players:
+            try:
+                _send(player["chat"], "⚠️ این بازی به دلیل نرسیدن پیام نقش به همه بازیکنان لغو شد. لطفاً برای بازی بعدی پیوی ربات را باز نگه دار.")
+            except Exception:
+                pass
+        return
+    try:
+        _send(room["group"], "🐑 بازی گورگگ آغاز شد! نقش‌ها در پیوی ارسال شدند.\n\nفهرست بازیکنان:\n" + _player_list(room) + "\n\n🌙 شب اول شروع شد؛ انتخاب‌ها را با دکمه‌های پیوی انجام دهید.")
+    except Exception:
+        room["status"] = "cancelled"
+        room["phase"] = "cancelled"
+        for player in players:
+            try:
+                _send(player["chat"], "⚠️ بازی به دلیل خطای ارسال پیام گروه لغو شد.")
+            except Exception:
+                pass
+        return
     for player in players:
         role = player["role"]
         if role in ("گورگ", "گورگ همراه", "ردیاب بره", "دکتر بره"):
@@ -316,8 +366,11 @@ def _join(code, private_chat):
         return "قبلاً در این اتاق ثبت‌نام کرده‌ای."
     if len(players) >= MAX_PLAYERS:
         return "ظرفیت اتاق تکمیل است."
+    display_name = _display_name(private_chat)
+    if display_name == "بازیکن":
+        display_name = "بازیکن " + str(len(players) + 1)
     players.append({"user": str(private_chat), "chat": str(private_chat),
-        "name": "بازیکن " + str(len(players) + 1)})
+        "name": display_name})
     _save(state)
     _send(room["group"], "✅ یک بازیکن وارد اتاق " + code + " شد.\nظرفیت: " +
         str(len(players)) + " از 11")
@@ -361,7 +414,7 @@ def _private_command(msg, chat):
     elif msg.startswith("🎯 "):
         msg = "/act " + msg[2:].split("|", 1)[0].strip()
     elif msg.startswith("🗳 "):
-        msg = "/vote " + msg[3:].split("|", 1)[0].strip()
+        msg = "/vote " + msg[2:].split("|", 1)[0].strip()
     if msg == "/status":
         return "وضعیت: " + room.get("phase", "نامشخص") + "\nدور: " + str(room.get("round", 1)) + \
             "\nبازیکنان زنده:\n" + _player_list(room)
@@ -387,7 +440,7 @@ def _private_command(msg, chat):
             if not target_player:
                 return "شماره بازیکن معتبر نیست یا آن بازیکن حذف شده است."
             target = target_player["chat"]
-            if target == str(chat):
+            if target == str(chat) and role != "دکتر بره":
                 return "نمی‌توانی خودت را انتخاب کنی."
             if role in ("گورگ", "گورگ همراه") and target_player.get("team") == "wolves":
                 return "گورگ‌ها نمی‌توانند هم‌تیمی خود را هدف بگیرند."

@@ -78,6 +78,7 @@ open class BotService : Service() {
         token = (intent?.getStringExtra("token") ?: BotVault.load(this).firstOrNull { it.id == accountId }?.token.orEmpty()).trim()
         platform = intent?.getStringExtra("platform") ?: prefs.getString(platformKey, "telegram").orEmpty()
         rubikaOffset = prefs.getString("rubika_offset_$accountId", "").orEmpty()
+        offset = prefs.getLong("telegram_offset_$accountId", 0L)
         val accountName = intent?.getStringExtra("account_name") ?: prefs.getString(nameKey, "").orEmpty()
         startForeground(notificationId, notification("ربات ${accountName.ifBlank { serviceSlot.toString() }} در حال اجراست"))
         if (token.isBlank() || accountId.isBlank()) {
@@ -104,6 +105,13 @@ open class BotService : Service() {
             .putBoolean(runningKey, connected).putString(detailKey, detail).apply()
         publishServiceState("updated")
         getSystemService(NotificationManager::class.java).notify(notificationId, notification(detail))
+    }
+
+    private fun persistTelegramOffset(nextOffset: Long) {
+        offset = nextOffset
+        val saved = getSharedPreferences("instadl", MODE_PRIVATE).edit()
+            .putLong("telegram_offset_$accountId", nextOffset).commit()
+        if (!saved) log("ذخیره موقعیت تلگرام ناموفق بود", "update offset=$nextOffset")
     }
 
     private fun telegramCall(method: String): JSONObject {
@@ -158,49 +166,7 @@ open class BotService : Service() {
                         val description = root.optString("description", "HTTP ${response.code}")
                         throw IllegalStateException(description)
                     }
-                    val results = root.getJSONArray("result")
-                    for (i in 0 until results.length()) {
-                        if (!running.get()) break
-                        val update = results.getJSONObject(i)
-                        offset = update.getLong("update_id") + 1
-                        val message = update.optJSONObject("message") ?: continue
-                        val chatId = message.optJSONObject("chat")?.optLong("id") ?: continue
-                        val text = message.optString("text", message.optString("caption", ""))
-                        val from = message.optJSONObject("from")
-                        val sender = from?.optString("username", "").orEmpty()
-                        val personId = from?.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: chatId.toString()
-                        BotWorkspace.recordInteraction(this, accountId, personId, chatId.toString())
-                        log("پیام دریافتی", "chat=$chatId${if (sender.isNotBlank()) " @$sender" else ""}: ${text.ifBlank { "[پیام غیرمتنی]" }}")
-                        val mediaFileId = message.optJSONObject("voice")?.optString("file_id")
-                            ?.takeIf { it.isNotBlank() }
-                            ?: message.optJSONObject("audio")?.optString("file_id")?.takeIf { it.isNotBlank() }
-                            ?: message.optJSONObject("document")?.optString("file_id")?.takeIf { it.isNotBlank() }
-                            ?: message.optJSONObject("video")?.optString("file_id")?.takeIf { it.isNotBlank() }
-                            ?: message.optJSONArray("photo")?.let { photos ->
-                                if (photos.length() > 0) photos.optJSONObject(photos.length() - 1)?.optString("file_id") else null
-                            }?.takeIf { it.isNotBlank() }
-                        if (mediaFileId != null) {
-                            val incoming = downloadTelegramFile(mediaFileId)
-                            val progressId = runCatching {
-                                sendTextWithId(chatId, "📎 فایل دریافت شد؛ در حال پردازش…")
-                            }.getOrDefault(0L)
-                            val result = runCustomFile(incoming.absolutePath, chatId.toString())
-                            dispatchCustomResult(chatId.toString(), text, result, false, progressId.toString())
-                            continue
-                        }
-                        if (text.isBlank()) continue
-                        // Route Instagram links through a visible progress message.
-                        val progressId = if (isInstagramUrl(text)) {
-                            try {
-                                sendTextWithId(chatId, "🔗 لینک دریافت شد.\n⏳ دانلود: ۱٪")
-                            } catch (progressError: Exception) {
-                                log("خطای پیام تأیید لینک", progressError.message ?: "ارسال پیام وضعیت ناموفق بود")
-                                0L
-                            }
-                        } else 0L
-                        dispatchCustomResult(chatId.toString(), text, runCustomHandler(text, chatId.toString(), false, progressId.toString()), false, progressId.toString())
-                    }
-                }
+                    val results = root.getJSONArray("result"),                    for (i in 0 until results.length()) {,                        if (!running.get()) break,                        val update = results.getJSONObject(i),                        val nextOffset = update.getLong("update_id") + 1,                        val message = update.optJSONObject("message"),                        if (message == null) {,                            persistTelegramOffset(nextOffset),                            continue,                        },                        val chat = message.optJSONObject("chat"),                        if (chat == null) {,                            persistTelegramOffset(nextOffset),                            continue,                        },                        val chatId = chat.optLong("id", 0L),                        if (chatId == 0L) {,                            persistTelegramOffset(nextOffset),                            continue,                        },                        val text = message.optString("text", message.optString("caption", "")),                        val from = message.optJSONObject("from"),                        val sender = from?.optString("username", "").orEmpty(),                        val personId = from?.opt("id")?.toString(),                            ?.takeIf { it.isNotBlank() && it != "null" } ?: chatId.toString(),                        val mediaFileId = message.optJSONObject("voice")?.optString("file_id"),                            ?.takeIf { it.isNotBlank() },                            ?: message.optJSONObject("audio")?.optString("file_id")?.takeIf { it.isNotBlank() },                            ?: message.optJSONObject("document")?.optString("file_id")?.takeIf { it.isNotBlank() },                            ?: message.optJSONObject("video")?.optString("file_id")?.takeIf { it.isNotBlank() },                            ?: message.optJSONArray("photo")?.let { photos ->,                                if (photos.length() > 0) photos.optJSONObject(photos.length() - 1)?.optString("file_id") else null,                            }?.takeIf { it.isNotBlank() },,                        var handled = true,                        if (mediaFileId != null) {,                            val incoming = downloadTelegramFile(mediaFileId),                            val progressId = runCatching {,                                sendTextWithId(chatId, "📎 فایل دریافت شد؛ در حال پردازش…"),                            }.getOrDefault(0L),                            val result = runCustomFile(incoming.absolutePath, chatId.toString()),                            handled = dispatchCustomResult(chatId.toString(), text, result, false, progressId.toString()),                        } else if (text.isNotBlank()) {,                            val progressId = if (isInstagramUrl(text)) {,                                try {,                                    sendTextWithId(chatId, "🔗 لینک دریافت شد؛ دانلود در حال آماده‌سازی است: ۱٪"),                                } catch (progressError: Exception) {,                                    log("خطای پیام تأیید لینک", progressError.message ?: "ارسال پیام وضعیت ناموفق بود"),                                    0L,                                },                            } else 0L,                            val result = runCustomHandler(text, chatId.toString(), false, progressId.toString()),                            handled = dispatchCustomResult(chatId.toString(), text, result, false, progressId.toString()),                        },                        if (!handled) throw IllegalStateException("پردازش یا ارسال پاسخ تلگرام برای update=$nextOffset ناموفق بود؛ پیام دوباره بررسی می‌شود."),                        BotWorkspace.recordInteraction(this, accountId, personId, chatId.toString()),                        log("پیام دریافتی", "chat=$chatId${if (sender.isNotBlank()) " @$sender" else ""}: ${text.ifBlank { "[پیام غیرمتنی]" }}"),                        // Advance only after successful processing, so failed messages are retried.,                        persistTelegramOffset(nextOffset),                    }
                 // Scheduled publishing is driven by the active account's Python code.
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastScheduleCheck >= 30_000L) {
@@ -256,6 +222,8 @@ open class BotService : Service() {
             url.startsWith("http://instagram.com/") ||
             url.startsWith("https://www.instagram.com/") ||
             url.startsWith("http://www.instagram.com/") ||
+            url.startsWith("https://m.instagram.com/") ||
+            url.startsWith("http://m.instagram.com/") ||
             url.startsWith("https://instagr.am/") ||
             url.startsWith("http://instagr.am/")
     }
@@ -908,8 +876,6 @@ open class BotService : Service() {
                     if (messageId in persisted || messageId in processedRubikaMessageIds) continue
                     val incomingFileId = findRubikaFileId(message)
                     val personId = findRubikaUserId(message) ?: findRubikaUserId(update) ?: chatId
-                    BotWorkspace.recordInteraction(this, accountId, personId, chatId)
-                    log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text.ifBlank { "[فایل دریافتی]" })
                     try {
                         val progressId = if (incomingFileId == null && isInstagramUrl(text)) {
                             runCatching { rubikaSendTextWithId(chatId, "🔗 لینک دریافت شد.\\n⏳ آماده‌سازی دانلود: ۱٪") }
@@ -925,6 +891,8 @@ open class BotService : Service() {
                         }
                         val sent = dispatchCustomResult(chatId, text, result, true, progressId)
                         if (!sent) throw IllegalStateException("ارسال پاسخ پیام ناموفق بود؛ پیام برای تلاش دوباره نگه داشته شد.")
+                        BotWorkspace.recordInteraction(this, accountId, personId, chatId)
+                        log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text.ifBlank { "[فایل دریافتی]" })
                         if (result.startsWith("POST_FILE:") || result.startsWith("POST_TEXT:")) {
                             runCustomHandler("__VYRO_PUBLISH_OK__", chatId, true)
                         }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.vyro.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.3.8"
+        versionCode = 19
+        versionName = "2.3.9"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

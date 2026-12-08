@@ -6,7 +6,7 @@
 import os, re, json, time, urllib.request, urllib.parse
 import yt_dlp
 
-URL_RE = re.compile(r"https?://(?:www\.)?(?:instagram\.com|instagr\.am)/[^\s]+", re.I)
+URL_RE = re.compile(r"https?://(?:(?:www|m)\.)?(?:instagram\.com|instagr\.am)/[^\s]+", re.I)
 STATE_PATH = os.path.join(DOWNLOAD_DIR, "instagram_studio_state.json")
 BOT_TOKEN = globals().get("BOT_TOKEN", "")
 BOT_PLATFORM = globals().get("BOT_PLATFORM", "telegram")
@@ -14,6 +14,7 @@ CHAT_ID = str(globals().get("CHAT_ID", ""))
 PROGRESS_MESSAGE_ID = str(globals().get("PROGRESS_MESSAGE_ID", "") or "")
 _last_progress = -1
 _last_rubika_bucket = -1
+_rubika_progress_created = False
 
 def _state():
     try:
@@ -43,7 +44,7 @@ def _api_post(url, payload):
         return json.loads(response.read(512_000).decode("utf-8", "replace"))
 
 def _progress(percent, label="در حال دانلود"):
-    global _last_progress, _last_rubika_bucket
+    global _last_progress, _last_rubika_bucket, PROGRESS_MESSAGE_ID, _rubika_progress_created
     percent = max(1, min(99, int(percent)))
     if percent == _last_progress: return
     _last_progress = percent
@@ -56,12 +57,21 @@ def _progress(percent, label="در حال دانلود"):
         elif BOT_PLATFORM == "rubika" and BOT_TOKEN and CHAT_ID:
             bucket = percent // 10
             if bucket > _last_rubika_bucket:
-                _last_rubika_bucket = bucket
-                method = "editMessageText" if PROGRESS_MESSAGE_ID else "sendMessage"
                 payload = {"chat_id": CHAT_ID, "text": text}
                 if PROGRESS_MESSAGE_ID:
                     payload["message_id"] = PROGRESS_MESSAGE_ID
-                _api_post("https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/" + method, payload)
+                    _api_post("https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/editMessageText", payload)
+                    _last_rubika_bucket = bucket
+                elif not _rubika_progress_created:
+                    response = _api_post("https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/sendMessage", payload)
+                    if not str(response.get("status", "OK")).lower() == "ok":
+                        raise RuntimeError("Rubika did not create a progress message")
+                    data = response.get("data") or {}
+                    message_id = data.get("message_id") or response.get("message_id")
+                    if message_id:
+                        PROGRESS_MESSAGE_ID = str(message_id)
+                    _rubika_progress_created = True
+                    _last_rubika_bucket = bucket
     except Exception:
         # A progress update must never cancel the actual download.
         pass
@@ -138,8 +148,8 @@ def handle_message(text):
     url = match.group(0).rstrip(".,،)")
     mode = state.get("mode") or "media"
     state["mode"] = ""; _save(state)
-    global _last_progress, _last_rubika_bucket
-    _last_progress = -1; _last_rubika_bucket = -1
+    global _last_progress, _last_rubika_bucket, _rubika_progress_created
+    _last_progress = -1; _last_rubika_bucket = -1; _rubika_progress_created = False
     try:
         return _download(url, mode == "audio")
     except Exception as exc:

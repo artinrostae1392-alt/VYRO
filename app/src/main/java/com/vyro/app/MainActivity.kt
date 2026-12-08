@@ -1186,7 +1186,12 @@ private fun FilesScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: C
                     file.isFile &&
                         !file.absolutePath.startsWith(packageRoot) &&
                         !file.absolutePath.contains(File.separator + "__pycache__" + File.separator) &&
+                        !file.name.equals("bot.py", ignoreCase = true) &&
+                        !file.name.equals("analytics.json", ignoreCase = true) &&
+                        !file.name.startsWith("voice_maker_", ignoreCase = true) &&
+                        !file.name.equals("instagram_studio_state.json", ignoreCase = true) &&
                         !file.name.endsWith(".pyc", ignoreCase = true) &&
+                        !file.name.endsWith(".tmp", ignoreCase = true) &&
                         !file.name.endsWith(".tmp.whl", ignoreCase = true)
                 }.toList()
             (downloads + accountFiles).distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }

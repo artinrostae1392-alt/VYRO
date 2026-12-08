@@ -263,6 +263,8 @@ def _role_deck(count):
 def _role_keyboard(room, player):
     alive = _alive(room)
     options = []
+    if room.get("phase") == "judge":
+        return "TEXT:قاضی در حال تصمیم‌گیری است؛ تا پایان این مرحله منتظر بمان."
     if player.get("role") == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player.get("chat", "")):
         options = [p for p in alive if p["chat"] != player["chat"]]
         return _keyboard("🏹 یک بازیکن را با خودت از بازی خارج کن:",

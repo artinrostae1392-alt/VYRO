@@ -421,19 +421,27 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
         }
         item {
-            val aggregateStats = bots.map { BotWorkspace.readStats(context, it.id) }
-            val aggregateDaily = (0 until 14).map { index ->
-                val label = aggregateStats.firstOrNull()?.daily?.getOrNull(index)?.day ?: ""
-                DailyUsagePoint(
-                    day = label,
-                    messages = aggregateStats.sumOf { it.daily.getOrNull(index)?.messages ?: 0L },
-                    uniqueUsers = aggregateStats.sumOf { it.daily.getOrNull(index)?.uniqueUsers ?: 0 }
+            val aggregateUsage = BotWorkspace.readCombinedStats(context, bots.map { it.id })
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(card).padding(10.dp)) {
+                        Text(if (en) "UNIQUE USERS" else "کاربران یکتای کل", color = muted, fontSize = 9.sp)
+                        Text(aggregateUsage.uniqueUsers.toString(), color = fg, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(card).padding(10.dp)) {
+                        Text(if (en) "ACTIVE 24H" else "فعال ۲۴ ساعت", color = muted, fontSize = 9.sp)
+                        Text(aggregateUsage.active24h.toString(), color = fg, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(card).padding(10.dp)) {
+                        Text(if (en) "MESSAGES" else "کل پیام‌ها", color = muted, fontSize = 9.sp)
+                        Text(aggregateUsage.totalMessages.toString(), color = fg, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                TrendPanel(
+                    title = if (en) "ALL BOTS • USAGE TREND" else "روند استفاده • مجموع همه ربات‌ها",
+                    points = aggregateUsage.daily, fg = fg, muted = muted, card = card, en = en
                 )
             }
-            TrendPanel(
-                title = if (en) "ALL BOTS • USAGE TREND" else "روند استفاده • مجموع همه ربات‌ها",
-                points = aggregateDaily, fg = fg, muted = muted, card = card, en = en
-            )
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {

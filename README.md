@@ -73,7 +73,7 @@ UI version label and starter-template selector are aligned with 2.2.0.
 
 ## Gorgag custom group game
 
-- Added the original `گورگگ` game script as a selectable VYRO editor asset.
+- Kept the original `گورگگ` implementation as a standalone script; it is not included in the built-in templates list.
 - Create a room in a group with `/gorgag`; the room accepts 5–11 players for 90 seconds.
 - At 11 players, registration closes and a 3-second countdown begins. At timeout, rooms with fewer than 5 players are cancelled; rooms with 5 or more start.
 - Players join from the bot's private chat using the room code; role and duty messages are sent privately.

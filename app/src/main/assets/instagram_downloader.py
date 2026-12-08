@@ -11,7 +11,7 @@ STATE_PATH = os.path.join(DOWNLOAD_DIR, "instagram_studio_state.json")
 BOT_TOKEN = globals().get("BOT_TOKEN", "")
 BOT_PLATFORM = globals().get("BOT_PLATFORM", "telegram")
 CHAT_ID = str(globals().get("CHAT_ID", ""))
-PROGRESS_MESSAGE_ID = int(globals().get("PROGRESS_MESSAGE_ID", 0) or 0)
+PROGRESS_MESSAGE_ID = str(globals().get("PROGRESS_MESSAGE_ID", "") or "")
 _last_progress = -1
 _last_rubika_bucket = -1
 
@@ -51,15 +51,17 @@ def _progress(percent, label="در حال دانلود"):
     try:
         if BOT_PLATFORM == "telegram" and BOT_TOKEN and CHAT_ID and PROGRESS_MESSAGE_ID:
             _api_post("https://api.telegram.org/bot" + BOT_TOKEN + "/editMessageText", {
-                "chat_id": int(CHAT_ID), "message_id": PROGRESS_MESSAGE_ID, "text": text
+                "chat_id": int(CHAT_ID), "message_id": int(PROGRESS_MESSAGE_ID), "text": text
             })
         elif BOT_PLATFORM == "rubika" and BOT_TOKEN and CHAT_ID:
-            bucket = percent // 20
+            bucket = percent // 10
             if bucket > _last_rubika_bucket:
                 _last_rubika_bucket = bucket
-                _api_post("https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/sendMessage", {
-                    "chat_id": CHAT_ID, "text": text
-                })
+                method = "editMessageText" if PROGRESS_MESSAGE_ID else "sendMessage"
+                payload = {"chat_id": CHAT_ID, "text": text}
+                if PROGRESS_MESSAGE_ID:
+                    payload["message_id"] = PROGRESS_MESSAGE_ID
+                _api_post("https://botapi.rubika.ir/v3/" + BOT_TOKEN + "/" + method, payload)
     except Exception:
         # A progress update must never cancel the actual download.
         pass

@@ -754,7 +754,18 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var packageStatus by remember { mutableStateOf("") }
     var packageBusy by remember { mutableStateOf(false) }
     var dependencyReport by remember { mutableStateOf("") }
+    var customTemplates by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var newTemplateName by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    fun persistTemplates(items: List<Triple<String, String, String>>) {
+        val array = org.json.JSONArray()
+        items.forEach { (id, name, code) ->
+            array.put(org.json.JSONObject().put("id", id).put("name", name).put("code", code))
+        }
+        prefs.edit().putString("custom_bot_templates", array.toString()).apply()
+        customTemplates = items
+    }
     val importCode = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -771,6 +782,16 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
 
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
+        val storedTemplates = runCatching {
+            org.json.JSONArray(prefs.getString("custom_bot_templates", "[]") ?: "[]")
+        }.getOrElse { org.json.JSONArray() }
+        customTemplates = (0 until storedTemplates.length()).mapNotNull { index ->
+            val item = storedTemplates.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            val name = item.optString("name")
+            val code = item.optString("code")
+            if (id.isBlank() || name.isBlank() || code.isBlank()) null else Triple(id, name, code)
+        }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(selectedId, bots) {
@@ -891,6 +912,53 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (source.isBlank()) status = "اول کد را وارد یا در ویرایشگر بنویس، بعد آن را قالب کن."
+                                else if (source.length > 128_000) status = "حجم کد بیشتر از ۱۲۸ کیلوبایت است."
+                                else {
+                                    newTemplateName = ""
+                                    showSaveTemplateDialog = true
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Filled.Add, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("ذخیره کد به‌عنوان قالب", fontSize = 11.sp)
+                        }
+                    }
+                    if (customTemplates.isNotEmpty()) {
+                        Text(if (en) "MY TEMPLATES" else "قالب‌های من",
+                            color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        customTemplates.forEach { template ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        source = template.third
+                                        saved = false
+                                        status = "قالب «${template.second}» برای «${selectedBot?.name}» بارگذاری شد؛ هنوز ذخیره نشده است."
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(11.dp)
+                                ) {
+                                    Text(template.second, maxLines = 1, fontSize = 11.sp)
+                                }
+                                IconButton(onClick = {
+                                    persistTemplates(customTemplates.filterNot { it.first == template.first })
+                                    status = "قالب «${template.second}» حذف شد."
+                                }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "حذف قالب", tint = Color(0xFFE36A76))
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -999,6 +1067,43 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 }
             }
         }
+    }
+    if (showSaveTemplateDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveTemplateDialog = false },
+            title = { Text("ذخیره قالب جدید") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("برای کدی که در ویرایشگر است یک نام انتخاب کن. این قالب در گوشی ذخیره می‌شود و بعداً برای هر ربات قابل استفاده است.")
+                    OutlinedTextField(
+                        value = newTemplateName,
+                        onValueChange = { newTemplateName = it },
+                        singleLine = true,
+                        label = { Text("نام قالب") },
+                        placeholder = { Text("مثلاً ربات خوش‌آمدگویی") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newTemplateName.trim()
+                    if (name.isBlank()) {
+                        status = "نام قالب را وارد کن."
+                    } else if (name.length > 32) {
+                        status = "نام قالب حداکثر ۳۲ نویسه باشد."
+                    } else if (customTemplates.any { it.second.equals(name, ignoreCase = true) }) {
+                        status = "قالبی با این نام از قبل وجود دارد."
+                    } else {
+                        persistTemplates(customTemplates + Triple(UUID.randomUUID().toString(), name, source))
+                        status = "قالب «$name» ذخیره شد و از بخش قالب‌های من در دسترس است."
+                        showSaveTemplateDialog = false
+                    }
+                }) { Text("ذخیره قالب") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveTemplateDialog = false }) { Text("انصراف") }
+            }
+        )
     }
 }
 

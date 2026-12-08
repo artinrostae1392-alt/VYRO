@@ -189,7 +189,7 @@ def _role_keyboard(room, player):
         elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره"):
             options = [p for p in alive if p["chat"] != player["chat"]]
             prefix = "بررسی:"
-        elif role == "شکارچی بره":
+        elif role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player["chat"]):
             options = [p for p in alive if p["chat"] != player["chat"]]
             prefix = "شکار:"
         else:
@@ -249,12 +249,16 @@ def _night_resolve(room):
     wolves = [p for p in alive if p.get("role") in WOLF_ROLES and p.get("action")]
     target_id = ""
     if wolves:
-        # The majority choice among wolves is used; ties are resolved randomly.
+        # The alpha wolf's choice takes priority; otherwise use the pack majority.
+        alpha = next((p for p in wolves if p.get("role") == "گورگ‌سالار"), None)
+        if alpha:
+            target_id = alpha.get("action", "")
         counts = {}
         for wolf in wolves:
             counts[wolf["action"]] = counts.get(wolf["action"], 0) + 1
         highest = max(counts.values())
-        target_id = random.choice([k for k, v in counts.items() if v == highest])
+        if not target_id:
+            target_id = random.choice([k for k, v in counts.items() if v == highest])
     saved = room.get("night_saved", "")
     guarded = room.get("night_guarded", "")
     protected = {x for x in (saved, guarded) if x}
@@ -344,6 +348,15 @@ def _day_resolve(room):
 def _apply_action(state, room, player, target):
     role = player.get("role")
     target_id = str(target["chat"])
+    if role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player["chat"]):
+        target["alive"] = False
+        room.pop("hunter_pending", None)
+        _send(room["group"], "🏹 شکارچی آخرین انتخابش را انجام داد؛ یک بازیکن دیگر حذف شد.")
+        winner = _winner(room)
+        if winner:
+            _finish(room, winner)
+        _save(state)
+        return "TEXT:🎯 انتخاب شکارچی ثبت شد."
     if room.get("phase") == "day":
         if target_id == str(player["chat"]):
             return "TEXT:نمی‌توانی به خودت رأی بدهی."
@@ -434,9 +447,12 @@ def _tick():
                 _night_resolve(room)
             elif room.get("phase") == "day":
                 _day_resolve(room)
-            else:
+            elif room.get("phase") == "judge":
                 room["phase"] = "night"
                 room["phase_until"] = now + PHASE_SECONDS
+                room.pop("judge_pending", None)
+                room.pop("judge_choices", None)
+                _send(room["group"], "⌛ زمان قاضی تمام شد؛ رأی مساوی بدون حذف پایان یافت. شب آغاز شد.")
             changed = True
     if changed:
         _save(state)

@@ -492,6 +492,8 @@ def _tick():
 
 def _handle_message(text):
     msg = (text or "").strip()
+    if msg in ("/help", "/راهنما"):
+        return "TEXT:🐺 راهنمای گورگگ\n\nدر گروه: /gorgag برای ساخت اتاق\nدر پیوی: کد GG- را بفرست تا وارد شوی.\nدر بازی: دکمه‌های انتخاب را بزن.\n/status وضعیت بازی را نشان می‌دهد."
     if msg == "__VYRO_SCHEDULE_TICK__":
         try:
             _tick()

@@ -288,7 +288,10 @@ open class BotService : Service() {
             url.startsWith("http://instagr.am/")
     }
 
-    private fun runCustomHandler(message: String, chatId: String, rubika: Boolean, progressMessageId: String = ""): String {
+    private fun runCustomHandler(
+        message: String, chatId: String, rubika: Boolean,
+        progressMessageId: String = "", senderId: String = "", senderName: String = ""
+    ): String {
         val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
         val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         val legacySource = map.optString(accountId, "")
@@ -307,7 +310,8 @@ open class BotService : Service() {
             // so per-account sys.path changes and Python imports cannot race across bot slots.
             synchronized(PythonExecutionLock) {
                 Python.getInstance().getModule("downloader")
-                    .callAttr("run_custom_script", source, message, accountWorkDir.absolutePath, token, if (rubika) "rubika" else "telegram", chatId, progressMessageId).toString()
+                    .callAttr("run_custom_script", source, message, accountWorkDir.absolutePath, token,
+                        if (rubika) "rubika" else "telegram", chatId, progressMessageId, senderId, senderName).toString()
             }
         } catch (e: Exception) {
             log("خطای Python", e.message ?: e.javaClass.simpleName)
@@ -389,6 +393,47 @@ open class BotService : Service() {
                 for (i in 0 until value.length()) {
                     val nested = findRubikaUserId(value.opt(i))
                     if (nested != null) return nested
+                }
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun findRubikaDisplayName(value: Any?): String? {
+        return when (value) {
+            is JSONObject -> {
+                val sender = value.optJSONObject("sender")
+                    ?: value.optJSONObject("user")
+                    ?: value.optJSONObject("author")
+                    ?: value.optJSONObject("from")
+                if (sender != null) {
+                    val nestedName = findRubikaDisplayName(sender)
+                    if (!nestedName.isNullOrBlank()) return nestedName
+                }
+                val first = value.optString("first_name", "").trim()
+                val last = value.optString("last_name", "").trim()
+                val full = listOf(first, last).filter { it.isNotBlank() }.joinToString(" ")
+                if (full.isNotBlank()) return full.take(40)
+                val preferred = listOf("sender_name", "author_name", "display_name", "name", "username", "user_name")
+                for (key in preferred) {
+                    val candidate = value.optString(key, "").trim()
+                    if (candidate.isNotBlank() && candidate != "null") {
+                        val clean = candidate.removePrefix("@")
+                        return (if (key.contains("username")) "@$clean" else clean).take(40)
+                    }
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val nested = findRubikaDisplayName(value.opt(keys.next()))
+                    if (!nested.isNullOrBlank()) return nested
+                }
+                null
+            }
+            is org.json.JSONArray -> {
+                for (i in 0 until value.length()) {
+                    val nested = findRubikaDisplayName(value.opt(i))
+                    if (!nested.isNullOrBlank()) return nested
                 }
                 null
             }
@@ -936,6 +981,7 @@ open class BotService : Service() {
                     if (messageId in persisted || messageId in processedRubikaMessageIds) continue
                     val incomingFileId = findRubikaFileId(message)
                     val personId = findRubikaUserId(message) ?: findRubikaUserId(update) ?: chatId
+                    val senderName = findRubikaDisplayName(message) ?: findRubikaDisplayName(update) ?: ""
                     try {
                         val progressId = if (incomingFileId == null && isInstagramUrl(text)) {
                             runCatching { rubikaSendTextWithId(chatId, "🔗 لینک دریافت شد.\\n⏳ آماده‌سازی دانلود: ۱٪") }
@@ -945,7 +991,7 @@ open class BotService : Service() {
                             val incoming = downloadRubikaFile(incomingFileId)
                             runCustomFile(incoming.absolutePath, chatId)
                         } else if (text.isNotBlank()) {
-                            runCustomHandler(text, chatId, true, progressId)
+                            runCustomHandler(text, chatId, true, progressId, personId, senderName)
                         } else {
                             "TEXT:پیام خالی یا نوع رسانه پشتیبانی‌نشده است."
                         }

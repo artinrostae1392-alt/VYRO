@@ -115,6 +115,7 @@ def _push_player_keyboard(room, player):
         player.get("role") == "شکارچی بره" and
         str(room.get("hunter_pending", "")) == str(player.get("chat", ""))
     ):
+        player["keyboard_pending"] = False
         return
     if room.get("phase") == "judge" and str(room.get("judge_pending", "")) == str(player.get("chat", "")):
         candidates = [p for p in room["players"] if str(p["chat"]) in room.get("judge_choices", [])]
@@ -240,7 +241,7 @@ def _join(code, private_id):
     display_name = str(_env("SENDER_NAME", "")).strip()
     if not display_name:
         display_name = "بازیکن " + str(len(players) + 1)
-    display_name = display_name.replace("\\r", " ").replace("\\n", " ")[:40].strip()
+    display_name = display_name.replace(chr(13), " ").replace(chr(10), " ")[:40].strip()
     players.append({
         "chat": str(private_id), "name": display_name,
         "sender_id": str(_env("SENDER_ID", private_id)),

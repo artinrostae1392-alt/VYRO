@@ -187,7 +187,7 @@ def install_package(package_name, install_dir):
     except Exception as exc:
         return "نصب ناموفق بود: " + str(exc)[:250]
 
-def run_custom_script(source, message_text, output_dir, bot_token="", platform="telegram", chat_id="", progress_message_id=0):
+def run_custom_script(source, message_text, output_dir, bot_token="", platform="telegram", chat_id="", progress_message_id=0, sender_id="", sender_name=""):
     if not source or not source.strip():
         return ""
     os.makedirs(output_dir, exist_ok=True)
@@ -201,6 +201,8 @@ def run_custom_script(source, message_text, output_dir, bot_token="", platform="
         "BOT_TOKEN": bot_token,
         "BOT_PLATFORM": platform,
         "CHAT_ID": str(chat_id),
+        "SENDER_ID": str(sender_id or ""),
+        "SENDER_NAME": str(sender_name or ""),
         "CHANNEL_ID": "@BL_MINECRAFT",
         "PROGRESS_MESSAGE_ID": str(progress_message_id or ""),
     }

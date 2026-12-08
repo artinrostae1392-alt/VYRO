@@ -44,6 +44,12 @@ open class BotService : Service() {
         .readTimeout(35, TimeUnit.SECONDS)
         .writeTimeout(3, TimeUnit.MINUTES)
         .build()
+    private val botApiClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+    private var lastRubikaApiSuccessAt = 0L
     private var token = ""
     private var accountId = ""
     private var platform = "telegram"
@@ -179,7 +185,7 @@ open class BotService : Service() {
                                 sendTextWithId(chatId, "📎 فایل دریافت شد؛ در حال پردازش…")
                             }.getOrDefault(0L)
                             val result = runCustomFile(incoming.absolutePath, chatId.toString())
-                            dispatchCustomResult(chatId.toString(), text, result, false, progressId)
+                            dispatchCustomResult(chatId.toString(), text, result, false, progressId.toString())
                             continue
                         }
                         if (text.isBlank()) continue
@@ -192,7 +198,7 @@ open class BotService : Service() {
                                 0L
                             }
                         } else 0L
-                        dispatchCustomResult(chatId.toString(), text, runCustomHandler(text, chatId.toString(), false, progressId), false, progressId)
+                        dispatchCustomResult(chatId.toString(), text, runCustomHandler(text, chatId.toString(), false, progressId.toString()), false, progressId.toString())
                     }
                 }
                 // Scheduled publishing is driven by the active account's Python code.
@@ -254,7 +260,7 @@ open class BotService : Service() {
             url.startsWith("http://instagr.am/")
     }
 
-    private fun runCustomHandler(message: String, chatId: String, rubika: Boolean, progressMessageId: Long = 0L): String {
+    private fun runCustomHandler(message: String, chatId: String, rubika: Boolean, progressMessageId: String = ""): String {
         val prefs = getSharedPreferences("instadl", MODE_PRIVATE)
         val map = try { JSONObject(prefs.getString("account_custom_codes", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         val legacySource = map.optString(accountId, "")
@@ -415,7 +421,8 @@ open class BotService : Service() {
         return if (configured.startsWith("CHANNEL:")) configured.substringAfter("CHANNEL:").trim() else fallback
     }
 
-    private fun dispatchCustomResult(chatId: String, originalText: String, result: String, rubika: Boolean, progressMessageId: Long = 0L): Boolean {
+    private fun dispatchCustomResult(chatId: String, originalText: String, result: String, rubika: Boolean, progressMessageId: String = ""): Boolean {
+        val telegramProgressId = progressMessageId.toLongOrNull() ?: 0L
         try {
             when {
                 result == "SILENT:" -> return true
@@ -464,7 +471,7 @@ open class BotService : Service() {
                     if (rubika) rubikaSendMedia(chatId, output, "🎚 خروجی تغییر صدا • $effect")
                     else {
                         sendTelegramMedia(chatId, output, "🎚 خروجی تغییر صدا • $effect")
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ افکت صوتی اعمال شد.")
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, "✅ افکت صوتی اعمال شد.")
                     }
                     log("تغییر صدا", "افکت $effect برای chat=$chatId اعمال شد.")
                 }
@@ -502,7 +509,7 @@ open class BotService : Service() {
                     } else {
                         sendText(chatId.toLong(), summary)
                         sendTelegramMedia(chatId, audio, "🔊 فایل صوتی ترجمه‌شده")
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ ترجمه صوتی کامل شد.")
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, "✅ ترجمه صوتی کامل شد.")
                     }
                 }
                 result.startsWith("AUDIO_FROM:") -> {
@@ -519,11 +526,12 @@ open class BotService : Service() {
                     if (rubika) {
                         rubikaSendMedia(chatId, audio, "🎵 صدای استخراج‌شده")
                         rubikaSendMedia(chatId, video, "🎬 ویدئوی اصلی")
-                        rubikaSendText(chatId, "✅ استخراج صدا و ارسال ویدئوی اصلی کامل شد؛ ۱۰۰٪")
+                        if (progressMessageId.isNotBlank()) editRubikaMessage(chatId, progressMessageId, "✅ استخراج صدا و ارسال ویدئوی اصلی کامل شد؛ ۱۰۰٪")
+                        else rubikaSendText(chatId, "✅ استخراج صدا و ارسال ویدئوی اصلی کامل شد؛ ۱۰۰٪")
                     } else {
                         sendTelegramMedia(chatId, audio, "🎵 صدای استخراج‌شده")
                         sendTelegramMedia(chatId, video, "🎬 ویدئوی اصلی")
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ استخراج MP3 و ارسال ویدئوی اصلی کامل شد • ۱۰۰٪")
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, "✅ استخراج MP3 و ارسال ویدئوی اصلی کامل شد • ۱۰۰٪")
                     }
                     log("استخراج صدای اینستاگرام", "MP3 و ویدئوی اصلی برای chat=$chatId ارسال شدند.")
                 }
@@ -533,10 +541,11 @@ open class BotService : Service() {
                         throw IllegalStateException("فایل خروجی پیدا نشد یا حجم آن بیش از حد مجاز است.")
                     if (rubika) {
                         rubikaSendMedia(chatId, file)
-                        rubikaSendText(chatId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
+                        if (progressMessageId.isNotBlank()) editRubikaMessage(chatId, progressMessageId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
+                        else rubikaSendText(chatId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
                     } else {
                         sendTelegramMedia(chatId, file)
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, "✅ دانلود و ارسال کامل شد • ۱۰۰٪")
                     }
                 }
                 result.startsWith("KEYBOARD:") -> {
@@ -606,14 +615,21 @@ open class BotService : Service() {
                 }
                 result.startsWith("TEXT:") -> {
                     val message = result.substringAfter("TEXT:")
-                    if (rubika) rubikaSendText(chatId, message, originalText.trim() in setOf("/start", "/help")) else {
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, message)
+                    if (rubika) {
+                        if (progressMessageId.isNotBlank() && originalText.trim() !in setOf("/start", "/help"))
+                            editRubikaMessage(chatId, progressMessageId, message)
+                        else rubikaSendText(chatId, message, originalText.trim() in setOf("/start", "/help"))
+                    } else {
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, message)
                         else sendText(chatId.toLong(), message)
                     }
                 }
                 result.isNotBlank() -> {
-                    if (rubika) rubikaSendText(chatId, result) else {
-                        if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, result)
+                    if (rubika) {
+                        if (progressMessageId.isNotBlank()) editRubikaMessage(chatId, progressMessageId, result)
+                        else rubikaSendText(chatId, result)
+                    } else {
+                        if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, result)
                         else sendText(chatId.toLong(), result)
                     }
                 }
@@ -626,8 +642,13 @@ open class BotService : Service() {
             return true
         } catch (e: Exception) {
             log("خطای اجرای پاسخ", e.message ?: e.javaClass.simpleName)
-            if (rubika) rubikaSendText(chatId, "ارسال پاسخ یا فایل ناموفق بود: " + (e.message ?: "خطا"))
-            else if (progressMessageId > 0L) editTelegramMessage(chatId.toLong(), progressMessageId, "❌ دانلود یا ارسال ناموفق بود: " + (e.message ?: "خطای نامشخص").take(250))
+            if (rubika) {
+                val errorText = "❌ دانلود یا ارسال ناموفق بود: " + (e.message ?: "خطا").take(220)
+                if (progressMessageId.isNotBlank()) runCatching { editRubikaMessage(chatId, progressMessageId, errorText) }
+                    .onFailure { rubikaSendText(chatId, errorText) }
+                else rubikaSendText(chatId, errorText)
+            }
+            else if (telegramProgressId > 0L) editTelegramMessage(chatId.toLong(), telegramProgressId, "❌ دانلود یا ارسال ناموفق بود: " + (e.message ?: "خطای نامشخص").take(250))
             else sendText(chatId.toLong(), "ارسال پاسخ یا فایل ناموفق بود.")
             return false
         }
@@ -701,7 +722,7 @@ open class BotService : Service() {
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        client.newCall(request).execute().use { response ->
+        botApiClient.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw IllegalStateException("روبیکا HTTP ${response.code}: " + raw.take(500))
@@ -716,8 +737,23 @@ open class BotService : Service() {
                 val detail = root.optString("status_det").ifBlank { root.optString("message") }
                 throw IllegalStateException("روبیکا status=${status.ifBlank { "نامشخص" }}؛ ${detail.ifBlank { raw.take(500) }}")
             }
+            lastRubikaApiSuccessAt = SystemClock.elapsedRealtime()
             return root
         }
+    }
+
+    private fun rubikaSendTextWithId(chatId: String, text: String): String {
+        val response = rubikaCall("sendMessage", JSONObject().put("chat_id", chatId).put("text", text))
+        val data = response.optJSONObject("data") ?: JSONObject()
+        return data.optString("message_id", response.optString("message_id", ""))
+    }
+
+    private fun editRubikaMessage(chatId: String, messageId: String, text: String) {
+        if (messageId.isBlank()) return
+        rubikaCall("editMessageText", JSONObject()
+            .put("chat_id", chatId)
+            .put("message_id", messageId)
+            .put("text", text))
     }
 
     private fun rubikaSendText(chatId: String, text: String, pin: Boolean = false) {
@@ -811,6 +847,7 @@ open class BotService : Service() {
         var firstConnection = true
         var lastScheduleCheck = 0L
         var tooRequestsBackoffMs = 0L
+        var consecutiveFailures = 0
         var lastTooRequestsLogAt = 0L
         while (running.get()) {
             try {
@@ -823,7 +860,7 @@ open class BotService : Service() {
                     // Drain full pages so an older backlog is not handled after the bot starts.
                     var skippedPages = 0
                     var startupNext = rubikaOffset
-                    while (running.get() && skippedPages < 10) {
+                    while (running.get() && skippedPages < 3) {
                         val startupPayload = JSONObject().put("limit", 100)
                         if (startupNext.isNotBlank()) startupPayload.put("offset_id", startupNext)
                         val startupRoot = rubikaCall("getUpdates", startupPayload)
@@ -848,9 +885,11 @@ open class BotService : Service() {
                     }
                     firstConnection = false
                 }
-                val payload = JSONObject().put("limit", 20)
+                val payload = JSONObject().put("limit", 50)
                 if (rubikaOffset.isNotBlank()) payload.put("offset_id", rubikaOffset)
                 val root = rubikaCall("getUpdates", payload)
+                consecutiveFailures = 0
+                if (!connectedNow) setStatus("اتصال روبیکا برقرار • آماده دریافت پیام", true)
                 val data = root.optJSONObject("data") ?: JSONObject()
                 val updates = data.optJSONArray("updates") ?: root.optJSONArray("updates") ?: org.json.JSONArray()
                 val next = data.optString("next_offset_id", root.optString("next_offset_id", ""))
@@ -868,19 +907,23 @@ open class BotService : Service() {
                     val messageId = chatId + ":" + rawId
                     if (messageId in persisted || messageId in processedRubikaMessageIds) continue
                     val incomingFileId = findRubikaFileId(message)
-                    val personId = findRubikaUserId(message) ?: chatId
+                    val personId = findRubikaUserId(message) ?: findRubikaUserId(update) ?: chatId
                     BotWorkspace.recordInteraction(this, accountId, personId, chatId)
                     log("پیام دریافتی", "روبیکا chat=" + chatId + ": " + text.ifBlank { "[فایل دریافتی]" })
                     try {
+                        val progressId = if (incomingFileId == null && isInstagramUrl(text)) {
+                            runCatching { rubikaSendTextWithId(chatId, "🔗 لینک دریافت شد.\\n⏳ آماده‌سازی دانلود: ۱٪") }
+                                .getOrDefault("")
+                        } else ""
                         val result = if (incomingFileId != null) {
                             val incoming = downloadRubikaFile(incomingFileId)
                             runCustomFile(incoming.absolutePath, chatId)
                         } else if (text.isNotBlank()) {
-                            runCustomHandler(text, chatId, true)
+                            runCustomHandler(text, chatId, true, progressId)
                         } else {
                             "TEXT:پیام خالی یا نوع رسانه پشتیبانی‌نشده است."
                         }
-                        val sent = dispatchCustomResult(chatId, text, result, true)
+                        val sent = dispatchCustomResult(chatId, text, result, true, progressId)
                         if (!sent) throw IllegalStateException("ارسال پاسخ پیام ناموفق بود؛ پیام برای تلاش دوباره نگه داشته شد.")
                         if (result.startsWith("POST_FILE:") || result.startsWith("POST_TEXT:")) {
                             runCustomHandler("__VYRO_PUBLISH_OK__", chatId, true)
@@ -906,9 +949,9 @@ open class BotService : Service() {
                     rubikaOffset = next
                     prefs.edit().putString("rubika_offset_$accountId", rubikaOffset).apply()
                 }
-                // Poll once per second: responsive without aggressive API traffic.
+                // Immediately poll again after handling; pause briefly only when idle.
                 tooRequestsBackoffMs = 0L
-                Thread.sleep(1000)
+                if (updates.length() == 0) Thread.sleep(800)
 
                 // Scheduler runs less often; incoming messages always get priority.
                 val now = SystemClock.elapsedRealtime()
@@ -938,12 +981,20 @@ open class BotService : Service() {
                         log("محدودیت درخواست روبیکا", "روبیکا درخواست‌های زیاد را محدود کرده است؛ تلاش بعدی پس از ${tooRequestsBackoffMs / 1000} ثانیه.")
                         lastTooRequestsLogAt = now
                     }
-                    setStatus("محدودیت درخواست روبیکا؛ مکث ${tooRequestsBackoffMs / 1000} ثانیه‌ای", false)
+                    setStatus("محدودیت درخواست روبیکا؛ مکث ${tooRequestsBackoffMs / 1000} ثانیه‌ای", connectedNow)
                     try { Thread.sleep(tooRequestsBackoffMs) } catch (_: InterruptedException) { }
                 } else {
+                    consecutiveFailures++
                     log("خطای اتصال/روبیکا", detail)
-                    setStatus("اتصال روبیکا برقرار نشد؛ تلاش مجدد. " + detail.take(80), false)
-                    try { Thread.sleep(6000) } catch (_: InterruptedException) { }
+                    val recentlyHealthy = SystemClock.elapsedRealtime() - lastRubikaApiSuccessAt < 25_000L
+                    val keepOnline = recentlyHealthy && consecutiveFailures < 3
+                    if (keepOnline) {
+                        setStatus("ربات متصل است؛ دریافت پیام دوباره تلاش می‌شود. " + detail.take(55), true)
+                        try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                    } else {
+                        setStatus("اتصال روبیکا برقرار نشد؛ تلاش مجدد. " + detail.take(80), false)
+                        try { Thread.sleep(3000) } catch (_: InterruptedException) { }
+                    }
                 }
             }
         }

@@ -69,3 +69,14 @@ UI version label and starter-template selector are aligned with 2.2.0.
 - The Home dashboard includes a combined 14-day chart for all connected bots and a separate chart for each bot.
 - Each chart compares the latest 7 days with the previous 7 days and labels the direction/percentage change.
 - Trend history begins when this version's daily analytics tracking is installed; earlier days are not reconstructed.
+
+
+## Gorgag custom group game
+
+- Added the original `گورگگ` game script as a selectable VYRO editor asset.
+- Create a room in a group with `/gorgag`; the room accepts 5–11 players for 90 seconds.
+- At 11 players, registration closes and a 3-second countdown begins. At timeout, rooms with fewer than 5 players are cancelled; rooms with 5 or more start.
+- Players join from the bot's private chat using the room code; role and duty messages are sent privately.
+- Room state is stored in the selected bot's isolated workspace. The bot must remain running for scheduled timeout checks.
+- Telegram uses a deep-link join button. Rubika uses its inline link-keypad support; verify the button behavior with a real Rubika bot before public use.
+- This first implementation assigns roles and sends private instructions; full day/night voting and elimination rounds are not yet implemented.

@@ -225,10 +225,10 @@ def _resolve_night(room):
             found = next((x for x in alive if x["chat"] == target), None)
             if found:
                 tracker_results.append((p["chat"], found.get("name", "بازیکن"),
-                    "گورگ" if found.get("team") == "wolves" else "آبادی"))
+                    "گورگ" if found.get("team") == "wolves" else "بره"))
     for chat, name, result in tracker_results:
         try:
-            _send(chat, "🔎 نتیجه ردیاب برهی: " + name + " در تیم " + result + " است.")
+            _send(chat, "🔎 نتیجه ردیاب بره: " + name + " در تیم " + result + " است.")
         except Exception:
             pass
     if victim_chat and victim_chat not in protected:
@@ -359,7 +359,7 @@ def _private_command(msg, chat):
     if msg == "🛡 استفاده از سپر":
         msg = "/act self"
     elif msg.startswith("🎯 "):
-        msg = "/act " + msg[3:].split("|", 1)[0].strip()
+        msg = "/act " + msg[2:].split("|", 1)[0].strip()
     elif msg.startswith("🗳 "):
         msg = "/vote " + msg[3:].split("|", 1)[0].strip()
     if msg == "/status":

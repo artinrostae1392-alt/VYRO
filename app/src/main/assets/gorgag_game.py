@@ -93,6 +93,10 @@ def _keyboard(message, rows):
     for row in rows:
         if row:
             clean.append([str(x)[:64] for x in row[:8]])
+    # VYRO accepts at most 10 keypad rows; pack player choices two per row.
+    if len(clean) > 10:
+        flat = [item for row in clean for item in row]
+        clean = [flat[i:i + 2] for i in range(0, len(flat), 2)]
     if not clean:
         return "TEXT:" + message
     return "KEYBOARD:" + json.dumps({"text": message, "buttons": clean}, ensure_ascii=False)
@@ -128,12 +132,10 @@ def _create(group_id):
         "created": time.time()
     }
     _save(state)
-    _send(group_id,
-        "🐺 اتاق گورگگ ساخته شد!\nکد ورود: " + code +
+    return ("🐺 اتاق گورگگ ساخته شد!\nکد ورود: " + code +
         "\nهر بازیکن باید ابتدا پیوی ربات را باز کند و کد را همان‌جا بفرستد.\n"
         "۵ تا ۱۵ بازیکن • مهلت ثبت‌نام: ۹۰ ثانیه\n"
         "مدیر گروه می‌تواند /startgame را برای شروع زودتر بفرستد.")
-    return "اتاق ساخته شد. کد ورود: " + code
 
 def _join(code, private_id):
     state = _load()

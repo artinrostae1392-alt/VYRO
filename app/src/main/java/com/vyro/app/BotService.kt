@@ -226,6 +226,7 @@ open class BotService : Service() {
                         // Advance only after successful processing, so failed messages are retried.
                         persistTelegramOffset(nextOffset)
                     }
+                }
                 // Scheduled publishing is driven by the active account's Python code.
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastScheduleCheck >= 30_000L) {

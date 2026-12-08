@@ -2,8 +2,10 @@ package com.vyro.app
 
 import android.Manifest
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -50,10 +52,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import android.widget.Toast
@@ -62,6 +66,40 @@ private val Purple = Color(0xFF7867F7)
 private val Teal = Color(0xFF35C9C2)
 private val DarkBg = Color(0xFF0B1020)
 private val DarkCard = Color(0xFF151D32)
+
+internal const val ACTION_VYRO_SERVICE_STATE = "com.vyro.app.SERVICE_STATE"
+
+private fun serviceIntentFor(context: Context, slot: Int): Intent =
+    if (slot == 0) Intent(context, BotService::class.java)
+    else Intent(context, BotServiceSecondary::class.java)
+
+/** Stop a service and wait for its onDestroy() confirmation before allowing a restart. */
+private suspend fun stopBotAndAwait(context: Context, slot: Int): Boolean {
+    val prefs = context.getSharedPreferences("instadl", Context.MODE_PRIVATE)
+    val stopped = CompletableDeferred<Boolean>()
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.getIntExtra("slot", -1) == slot &&
+                intent.getStringExtra("event") == "stopped") stopped.complete(true)
+        }
+    }
+    val filter = IntentFilter(ACTION_VYRO_SERVICE_STATE)
+    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    val exists = runCatching { context.stopService(serviceIntentFor(context, slot)) }.getOrDefault(false)
+    if (!exists) {
+        runCatching { context.unregisterReceiver(receiver) }
+        prefs.edit().putBoolean("service_active_$slot", false)
+            .putBoolean("service_running_$slot", false)
+            .putString("bot_status_detail_$slot", "سرویس متوقف است.").apply()
+        return true
+    }
+    val confirmed = try { withTimeoutOrNull(8000) { stopped.await() } == true }
+        finally { runCatching { context.unregisterReceiver(receiver) } }
+    if (!confirmed) {
+        prefs.edit().putString("bot_status_detail_$slot", "تأیید توقف سرویس دریافت نشد؛ دوباره تلاش کن.").apply()
+    }
+    return confirmed
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -241,14 +279,20 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         while (true) { delay(1000); serviceRevision++ }
     }
 
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == ACTION_VYRO_SERVICE_STATE) serviceRevision++
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(ACTION_VYRO_SERVICE_STATE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
     fun persist(updated: List<SavedBot>) {
         bots = updated
         scope.launch { withContext(Dispatchers.IO) { BotVault.save(context, updated) } }
     }
-
-    fun serviceIntentFor(slot: Int): Intent =
-        if (slot == 0) Intent(context, BotService::class.java)
-        else Intent(context, BotServiceSecondary::class.java)
 
     fun startBotInSlot(bot: SavedBot, slot: Int) {
         servicePrefs.edit()
@@ -259,7 +303,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             .putBoolean("service_running_$slot", false)
             .putString("bot_status_detail_$slot", "در حال راه‌اندازی…")
             .apply()
-        val intent = serviceIntentFor(slot).apply {
+        val intent = serviceIntentFor(context, slot).apply {
             putExtra("account_id", bot.id)
             putExtra("token", bot.token)
             putExtra("platform", bot.platform)
@@ -275,13 +319,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             }
     }
 
-    fun stopBotInSlot(slot: Int) {
-        context.stopService(serviceIntentFor(slot))
-        servicePrefs.edit().putBoolean("service_active_$slot", false)
-            .putBoolean("service_running_$slot", false)
-            .putString("bot_status_detail_$slot", "سرویس متوقف شد.")
-            .apply()
-    }
+    suspend fun stopBotInSlot(slot: Int): Boolean = stopBotAndAwait(context, slot)
 
     fun toggleBot(bot: SavedBot, activeSlot: Int?) {
         if (bot.id in busyBotIds) return
@@ -289,7 +327,9 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         scope.launch {
             try {
                 if (activeSlot != null) {
-                    stopBotInSlot(activeSlot)
+                    if (!stopBotInSlot(activeSlot)) {
+                        status = if (en) "Could not confirm that the service stopped." else "توقف سرویس تأیید نشد؛ ریستارت یا شروع دوباره انجام نشد."
+                    }
                 } else {
                     val freeSlot = (0..1).firstOrNull {
                         !servicePrefs.getBoolean("service_active_$it", false)
@@ -315,11 +355,13 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         busyBotIds = busyBotIds + bot.id
         scope.launch {
             try {
-                stopBotInSlot(activeSlot)
-                // Let Android finish destroying the previous service instance before starting it again.
-                delay(900)
-                startBotInSlot(bot, activeSlot)
-                delay(500)
+                val stopped = stopBotInSlot(activeSlot)
+                if (!stopped) {
+                    status = if (en) "Restart cancelled: service stop was not confirmed." else "ریستارت لغو شد؛ توقف سرویس قبلی تأیید نشد."
+                } else {
+                    startBotInSlot(bot, activeSlot)
+                    delay(500)
+                }
             } finally {
                 busyBotIds = busyBotIds - bot.id
                 serviceRevision++
@@ -341,7 +383,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "BOT CONTROL CENTER" else "مرکز کنترل ربات‌ها", color = muted, fontSize = 11.sp)
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = card) {
-                    Text("2.3.3", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    Text("2.3.4", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }

@@ -891,8 +891,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     val templateRows = listOf(
                         listOf("custom_reply_keyboard.py" to "پاسخ خودکار", "scheduled_publisher.py" to "زمان‌بندی"),
                         listOf("minecraft_auto_poster.py" to "ماینکرفت", "instagram_downloader.py" to "دانلودر اینستاگرام"),
-                        listOf("voice_maker.py" to "VoiceMaker"),
-                        listOf("gorgag_game.py" to "گورگگ")
+                        listOf("voice_maker.py" to "VoiceMaker")
                     )
                     templateRows.forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {

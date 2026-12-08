@@ -593,6 +593,11 @@ def _cancel_room(state, room, sender_id, group_id):
     room["status"] = "cancelled"
     _save(state)
     _send(room["group"], "⛔ اتاق توسط سازنده لغو شد.")
+    for player in room.get("players", []):
+        try:
+            _send(player["chat"], "⛔ اتاق " + room.get("code", "") + " توسط سازنده لغو شد.")
+        except Exception:
+            pass
     return "اتاق لغو شد."
 
 def _tick():
@@ -650,7 +655,8 @@ def _main_keyboard(message="🐺 منوی گورگگ"):
         ["🎮 ساخت اتاق", "📖 راهنما"],
         ["👥 بازیکنان", "🎭 فهرست نقش‌ها"],
         ["🎯 انتخاب", "📊 وضعیت بازی"],
-        ["🚪 خروج از اتاق", "⛔ لغو اتاق"]
+        ["▶️ شروع بازی", "🚪 خروج از اتاق"],
+        ["⛔ لغو اتاق", "🏠 منوی اصلی"]
     ])
 
 def _route(message):

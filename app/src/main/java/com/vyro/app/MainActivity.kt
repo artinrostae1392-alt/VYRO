@@ -804,6 +804,8 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var packageStatus by remember { mutableStateOf("") }
     var packageBusy by remember { mutableStateOf(false) }
     var dependencyReport by remember { mutableStateOf("") }
+    var dependencyPackages by remember { mutableStateOf(emptyList<Triple<String, String, Boolean>>()) }
+    var installingPackages by remember { mutableStateOf(setOf<String>()) }
     var customTemplates by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var newTemplateName by remember { mutableStateOf("") }
@@ -855,6 +857,30 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
         } else source = ""
     }
     val selectedBot = bots.firstOrNull { it.id == selectedId }
+
+    // Live import scan; installed wheels remain in this bot's private files directory.
+    LaunchedEffect(source, selectedId) {
+        dependencyPackages = emptyList()
+        if (selectedId.isNotBlank() && source.isNotBlank()) {
+            delay(650)
+            val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
+            val report = withContext(Dispatchers.IO) {
+                runCatching {
+                    synchronized(PythonExecutionLock) {
+                        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                        Python.getInstance().getModule("downloader")
+                            .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
+                    }
+                }.getOrNull()
+            }
+            val rows = report?.let { runCatching { org.json.JSONObject(it).optJSONArray("packages") }.getOrNull() }
+            if (rows != null) dependencyPackages = (0 until rows.length()).mapNotNull { index ->
+                val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                Triple(item.optString("name"), item.optString("module"), item.optBoolean("installed"))
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1041,6 +1067,102 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
 
             Text(if (en) "4 · PYTHON LIBRARIES" else "۴ · کتابخانه‌های Python",
                 color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(if (en) "Detected from your code automatically. Each package is stored for this bot."
+                else "کتابخانه‌ها از روی importهای کد شناسایی می‌شوند و نصب هرکدام مخصوص همین ربات است.",
+                color = muted, fontSize = 10.sp, lineHeight = 15.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(15.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (en) "LIVE DEPENDENCY SCAN" else "بررسی زنده کتابخانه‌ها",
+                            color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            modifier = Modifier.weight(1f))
+                        Text(if (dependencyPackages.isEmpty()) (if (source.isBlank()) "کدی نیست" else "در حال بررسی…")
+                            else "${dependencyPackages.size} مورد", color = muted, fontSize = 10.sp)
+                    }
+                    if (dependencyPackages.isEmpty()) {
+                        Text(if (en) "Add an import statement to see required packages."
+                            else "با اضافه‌کردن import به کد، کتابخانه‌های لازم اینجا نمایش داده می‌شوند.",
+                            color = muted, fontSize = 10.sp)
+                    } else {
+                        dependencyPackages.forEach { (name, module, installed) ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text("import $module", color = muted, fontSize = 9.sp)
+                                }
+                                if (installed) {
+                                    Text(if (en) "Installed" else "نصب‌شده",
+                                        color = Color(0xFF16865C), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            if (name !in installingPackages) {
+                                                installingPackages = installingPackages + name
+                                                val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                                val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
+                                                scope.launch {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        runCatching {
+                                                            synchronized(PythonExecutionLock) {
+                                                                if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                                                Python.getInstance().getModule("downloader")
+                                                                    .callAttr("install_package", name, installDir.absolutePath).toString()
+                                                            }
+                                                        }.getOrElse { "نصب ناموفق بود: " + (it.message ?: it.javaClass.simpleName) }
+                                                    }
+                                                    packageStatus = result
+                                                    installingPackages = installingPackages - name
+                                                    val refreshed = withContext(Dispatchers.IO) {
+                                                        runCatching {
+                                                            synchronized(PythonExecutionLock) {
+                                                                Python.getInstance().getModule("downloader")
+                                                                    .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
+                                                            }
+                                                        }.getOrNull()
+                                                    }
+                                                    val arr = refreshed?.let { runCatching { org.json.JSONObject(it).optJSONArray("packages") }.getOrNull() }
+                                                    if (arr != null) dependencyPackages = (0 until arr.length()).mapNotNull { idx ->
+                                                        val item = arr.optJSONObject(idx) ?: return@mapNotNull null
+                                                        Triple(item.optString("name"), item.optString("module"), item.optBoolean("installed"))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = name !in installingPackages && !packageBusy,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) { Text(if (name in installingPackages) "…" else if (en) "Download" else "دانلود", fontSize = 10.sp) }
+                                }
+                            }
+                            if (name != dependencyPackages.lastOrNull()?.first) Divider(color = muted.copy(alpha = .15f))
+                        }
+                    }
+                    TextButton(onClick = {
+                        dependencyPackages = emptyList()
+                        scope.launch {
+                            val safeId = selectedId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                            val installDir = File(context.filesDir, "bot_accounts/$safeId/python_packages")
+                            val refreshed = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    synchronized(PythonExecutionLock) {
+                                        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                        Python.getInstance().getModule("downloader")
+                                            .callAttr("scan_dependencies", source, installDir.absolutePath).toString()
+                                    }
+                                }.getOrNull()
+                            }
+                            val arr = refreshed?.let { runCatching { org.json.JSONObject(it).optJSONArray("packages") }.getOrNull() }
+                            dependencyPackages = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { idx ->
+                                val item = arr.optJSONObject(idx) ?: return@mapNotNull null
+                                Triple(item.optString("name"), item.optString("module"), item.optBoolean("installed"))
+                            }
+                        }
+                    }, enabled = !packageBusy && installingPackages.isEmpty()) {
+                        Text(if (en) "Re-scan code" else "بررسی مجدد کد", fontSize = 10.sp)
+                    }
+                }
+            }
             OutlinedTextField(value = packageName, onValueChange = { packageName = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(if (en) "Package name (e.g. requests)" else "نام کتابخانه (مثلاً requests)") })

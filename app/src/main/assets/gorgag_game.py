@@ -232,8 +232,8 @@ def _resolve_day(room):
             announcement = "⚖️ رأی‌ها مساوی شد؛ هیچ‌کس حذف نشد."
     if _check_winner(room):
         return
-    _begin_night(room)
     _send(room["group"], announcement)
+    _begin_night(room)
 
 def _start_room(state, room):
     players = room["players"]

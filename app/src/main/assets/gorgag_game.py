@@ -1074,7 +1074,7 @@ def _route(message):
         for role in ROLE_ORDER:
             line = "• " + role + " — " + ROLE_INFO[role]
             (wolf_lines if role in WOLF_ROLES else sheep_lines).append(line)
-        return "TEXT:🎭 راهنمای نقش‌های گورگگ — " + str(len(ROLE_ORDER)) + " نقش\\n\\n" + "\\n".join(wolf_lines) + "\\n\\n" + "\\n".join(sheep_lines)
+        return "TEXT:🎭 راهنمای نقش‌های گورگگ — " + str(len(ROLE_ORDER)) + " نقش\n\n" + "\n".join(wolf_lines) + "\n\n" + "\n".join(sheep_lines)
     if message.startswith("/about "):
         role_name = message[7:].strip()
         if role_name in ROLE_INFO:

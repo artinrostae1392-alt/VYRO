@@ -530,6 +530,7 @@ def _winner(room):
         return "گورگ‌ها 🐺"
     return ""
 
+
 def _finish(room, winner):
     if room.get("status") == "finished":
         return
@@ -547,15 +548,34 @@ def _finish(room, winner):
             is_wolf = participant.get("role") in WOLF_ROLES
             if (is_wolf and wolves_won) or (not is_wolf and not wolves_won):
                 record["wins"] = int(record.get("wins", 0)) + 1
+                participant["game_result"] = "پیروزی"
             else:
                 record["losses"] = int(record.get("losses", 0)) + 1
+                participant["game_result"] = "شکست"
         room["stats_recorded"] = True
         state.setdefault("rooms", {})[room.get("code", "")] = room
         _save(state)
-    summary = ["🏁 بازی تمام شد! برنده: " + winner, "", "نقش بازیکنان:"]
+    summary = [
+        "🏁 بازی گورگگ به پایان رسید!",
+        "🏆 تیم برنده: " + winner,
+        "📋 ترکیب نهایی نقش‌ها:"
+    ]
     for p in room["players"]:
-        summary.append(p.get("name", "بازیکن") + " — " + p.get("role", "نامشخص") +
-                       (" (زنده)" if p.get("alive") else " (حذف‌شده)"))
+        status = "زنده ماند" if p.get("alive") else "از بازی خارج شد"
+        summary.append(
+            _player_label(room, p) + " — " + p.get("role", "نامشخص") + "؛ " + status
+        )
+        personal = (
+            "🏁 بازی به پایان رسید.\n"
+            "🏆 تیم برنده: " + winner + "\n"
+            "🎭 نقش تو: " + p.get("role", "نامشخص") + "\n"
+            "📌 وضعیت نهایی: " + status + "\n"
+            "نتیجه تو: " + p.get("game_result", "ثبت‌نشده")
+        )
+        try:
+            _send(p["chat"], personal)
+        except Exception:
+            pass
     _send(room["group"], "\n".join(summary))
 
 def _night_action_required(player):
@@ -635,6 +655,15 @@ def _day_resolve(room):
             voter["double_vote_pending"] = False
     message = "🗳 رأی‌گیری تمام شد."
     if counts:
+        tally_lines = ["📊 شمارش نهایی رأی‌ها:"]
+        for target_id, total in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+            target_player = next((p for p in alive if str(p["chat"]) == str(target_id)), None)
+            if target_player:
+                tally_lines.append("• " + _player_label(room, target_player) + ": " + str(total) + " رأی")
+        abstentions = sum(1 for voter in alive if voter.get("vote") == "__PASS__")
+        if abstentions:
+            tally_lines.append("• رأی ممتنع: " + str(abstentions))
+        message += "\\n" + "\\n".join(tally_lines)
         highest = max(counts.values())
         chosen = [k for k, v in counts.items() if v == highest]
         if len(chosen) == 1:

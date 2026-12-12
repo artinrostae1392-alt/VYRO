@@ -495,21 +495,21 @@ def _night_actions_complete(room):
 
 def _night_resolve(room):
     alive = _alive(room)
-    wolves = [p for p in alive if p.get("role") in WOLF_ROLES
-              and p.get("action") and p.get("action") != "__PASS__"]
+    # Count every valid pack vote. Passing is an abstention, not a target.
+    wolves = [p for p in alive if p.get("role") in WOLF_ROLES]
+    wolf_votes = [str(p.get("action")) for p in wolves
+                  if p.get("action") and p.get("action") != "__PASS__"]
     target_id = ""
-    if wolves:
-        # The alpha wolf's choice takes priority; otherwise use the pack majority.
-        alpha = next((p for p in wolves if p.get("role") == "گورگ‌سالار"
-                      and p.get("action") != "__PASS__"), None)
-        if alpha:
-            target_id = alpha.get("action", "")
+    if wolf_votes:
         counts = {}
-        for wolf in wolves:
-            counts[wolf["action"]] = counts.get(wolf["action"], 0) + 1
+        for vote in wolf_votes:
+            counts[vote] = counts.get(vote, 0) + 1
         highest = max(counts.values())
-        if not target_id:
-            target_id = random.choice([k for k, v in counts.items() if v == highest])
+        tied_targets = [target for target, votes in counts.items() if votes == highest]
+        # The pack leader only breaks a tie when their vote is among tied targets.
+        alpha = next((p for p in wolves if p.get("role") == "گورگ‌سالار"
+                      and p.get("action") in tied_targets), None)
+        target_id = str(alpha.get("action")) if alpha else random.choice(tied_targets)
     saved = room.get("night_saved", "")
     guarded = room.get("night_guarded", "")
     saved_targets = room.get("night_saved_targets", [])

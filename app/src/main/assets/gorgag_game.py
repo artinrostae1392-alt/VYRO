@@ -869,6 +869,7 @@ def _config_keyboard(room):
          ["❌ بستن تنظیمات"]])
 
 
+
 def _role_settings_keyboard(room):
     enabled = set(room.setdefault("settings", {}).get("enabled_roles", ROLE_ORDER))
     rows = []
@@ -877,47 +878,59 @@ def _role_settings_keyboard(room):
             continue
         rows.append(["نقش:" + role + (" ✅" if role in enabled else " 🚫")])
     rows.append(["↩️ بازگشت به تنظیمات"])
-    return _keyboard("🎭 تنظیم نقش‌های اتاق\\nروی هر نقش بزن تا روشن یا خاموش شود. نقش‌های پایه گورگ و بره ساده همیشه فعال‌اند.", rows)
-
-def _lobby_keyboard(room, message="🐺 اتاق آماده است"):
-    is_creator = str(_env("SENDER_ID", "")) == str(room.get("creator_id", ""))
-    rows = [
-        ["👥 بازیکنان", "📊 وضعیت بازی"],
-        ["📖 راهنما", "🎭 فهرست نقش‌ها"],
-    ]
-    if is_creator:
-        rows.extend([
-            ["▶️ شروع بازی", "⚙️ تنظیمات اتاق"],
-            ["⏳ تمدید ۶۰ ثانیه", "⛔ لغو اتاق"],
-        ])
-    rows.append(["🏠 منوی اصلی"])
     return _keyboard(
-        message + "\\nکد ورود: " + str(room.get("code", "")) +
-        "\\nبازیکنان: " + str(len(room.get("players", []))) + "/" +
-        str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) +
-        "\\nبرای پیوستن، لینک یا کد اتاق را در پیوی ربات باز کنید.",
+        "🎭 ترکیب نقش‌های اتاق\\n"
+        "برای فعال یا غیرفعال‌کردن هر نقش، دکمه آن را انتخاب کن.\\n"
+        "نقش‌های پایه گورگ و بره ساده همیشه در بازی حضور دارند.",
         rows
     )
 
-def _private_player_keyboard(room, message="✅ وارد اتاق شدی"):
+
+def _lobby_keyboard(room, message="🐺 اتاق بازی ساخته شد"):
+    is_creator = str(_env("SENDER_ID", "")) == str(room.get("creator_id", ""))
+    settings = room.get("settings", {})
+    rows = [
+        ["👥 فهرست بازیکنان", "📊 وضعیت اتاق"],
+        ["📖 راهنمای بازی", "🎭 فهرست نقش‌ها"],
+    ]
+    if is_creator:
+        rows.extend([
+            ["▶️ آغاز بازی", "⚙️ تنظیمات اتاق"],
+            ["⏳ تمدید مهلت", "⛔ بستن اتاق"],
+        ])
+    rows.append(["🏠 منوی اصلی"])
     return _keyboard(
-        message + "\\nاتاق: " + str(room.get("code", "")) +
-        "\\nبازیکنان: " + str(len(room.get("players", []))) + "/" +
-        str(room.get("settings", {}).get("max_players", MAX_PLAYERS)),
+        message + "\\n"
+        "کد اتاق: " + str(room.get("code", "")) + "\\n"
+        "بازیکنان ثبت‌نام‌شده: " + str(len(room.get("players", []))) + "/" +
+        str(settings.get("max_players", MAX_PLAYERS)) + "\\n"
+        "برای پیوستن، لینک دعوت یا کد اتاق را در گفت‌وگوی خصوصی ربات ارسال کن.",
+        rows
+    )
+
+
+def _private_player_keyboard(room, message="✅ ثبت‌نامت انجام شد"):
+    settings = room.get("settings", {})
+    return _keyboard(
+        message + "\\n"
+        "کد اتاق: " + str(room.get("code", "")) + "\\n"
+        "تعداد بازیکنان: " + str(len(room.get("players", []))) + "/" +
+        str(settings.get("max_players", MAX_PLAYERS)),
         [
-            ["👥 بازیکنان", "📊 وضعیت بازی"],
+            ["👥 فهرست بازیکنان", "📊 وضعیت اتاق"],
             ["🎭 فهرست نقش‌ها", "📊 آمار من"],
-            ["🚪 خروج از اتاق", "📖 راهنما"],
+            ["🚪 ترک اتاق", "📖 راهنمای بازی"],
             ["🏠 منوی اصلی"]
         ]
     )
 
-def _main_keyboard(message="🐺 منوی گورگگ"):
+
+def _main_keyboard(message="🐺 منوی اصلی گورگگ"):
     return _keyboard(message, [
-        ["🎮 ساخت اتاق", "📖 راهنما"],
+        ["🎮 ساخت اتاق", "📖 راهنمای بازی"],
         ["🎭 فهرست نقش‌ها", "📊 آمار من"],
-        ["🏆 دستاوردهای من", "📜 قوانین بازی"],
-        ["📊 وضعیت بازی", "🏓 پینگ"],
+        ["🏆 دستاوردها", "📜 قوانین بازی"],
+        ["📊 وضعیت اتاق", "🏓 بررسی اتصال"],
     ])
 
 def _route(message):
@@ -927,7 +940,7 @@ def _route(message):
         return "SILENT:"
     if message in ("/start", "شروع", "منوی اصلی", "🏠 منوی اصلی"):
         return _main_keyboard("🐺 به گورگگ خوش آمدی!\nاز دکمه‌های زیر استفاده کن. برای ورود با لینک دعوت، دکمه شروع را بزن.")
-    if message in ("/help", "/راهنما", "📖 راهنما"):
+    if message in ("/help", "/راهنما", "📖 راهنما", "📖 راهنمای بازی"):
         return _keyboard("📖 راهنمای گورگگ\nدر گروه: «ساخت اتاق»\nدر پیوی: لینک دعوت یا کد GG-1234\nبرای رأی و توانایی نقش: «انتخاب»\nبرای دیدن بازیکنان: «بازیکنان»\nبرای خروج از اتاق ثبت‌نام: «خروج از اتاق»\nلغو اتاق توسط سازنده: «لغو اتاق»", [
             ["🎮 ساخت اتاق", "👥 بازیکنان"],
             ["🎭 فهرست نقش‌ها", "🏠 منوی اصلی"]
@@ -978,22 +991,22 @@ def _route(message):
     if message.lower() in ("/modes", "حالت‌ها"):
         return "TEXT:🎲 حالت عادی: نقش‌ها با توزیع متعادل انتخاب می‌شوند.\n🌪 حالت آشوب: ترکیب نقش‌ها تصادفی است و تعداد گورگ‌ها محدود می‌ماند."
     if message.lower() in ("/ping", "پینگ"):
-        return "TEXT:🏓 گورگگ فعاله."
+        return "TEXT:🏓 اتصال ربات برقرار است؛ گورگگ آماده دریافت فرمان است."
     if message.lower() in ("/version", "نسخه"):
         return "TEXT:🐺 گورگگ برای روبیکا — نسخه بازسازی‌شده VYRO"
     if message.lower() in ("/startgame", "شروع بازی", "▶️ شروع بازی",
                             "/forcestart", "شروع اجباری"):
         if not room or room.get("group") != chat_id:
-            return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
+            return "TEXT:این گزینه فقط در گروهی قابل استفاده است که اتاق در آن ساخته شده."
         if not sender_id or str(room.get("creator_id", "")) != sender_id:
-            return "TEXT:فقط سازنده اتاق می‌تواند بازی را زودتر شروع کند."
+            return "TEXT:فقط سازنده اتاق اجازه آغاز زودتر بازی را دارد."
         if room.get("status") != "open":
-            return "TEXT:این اتاق در وضعیت ثبت‌نام نیست."
+            return "TEXT:این اتاق اکنون در مرحله ثبت‌نام قرار ندارد."
         if len(room["players"]) < MIN_PLAYERS:
-            return "TEXT:برای شروع حداقل ۵ بازیکن لازم است."
+            return "TEXT:برای آغاز بازی هنوز بازیکن کافی نیست؛ حداقل ۵ نفر باید ثبت‌نام کرده باشند."
         _start(state, room, room.get("settings", {}).get("mode", "normal"))
         _save(state)
-        return "TEXT:🐺 بازی شروع شد! نقش‌ها در پیوی ارسال شده‌اند؛ برای دیدن انتخاب‌های نقش خودت دکمه «🎯 انتخاب» را بزن."
+        return "TEXT:🐺 بازی آغاز شد! نقش‌ها به‌صورت خصوصی برای بازیکنان ارسال شده‌اند.\\nبرای دیدن اقدام در دسترس نقش خودت، دکمه «🎯 انتخاب» را در پیوی ربات بزن."
     if message.lower() in ("/startchaos", "شروع آشوب", "🌪 شروع حالت آشوب"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
@@ -1006,7 +1019,7 @@ def _route(message):
         if len(room.get("players", [])) >= MIN_PLAYERS:
             _start(state, room, "chaos")
             _save(state)
-            return "TEXT:🌪 حالت آشوب فعال شد و بازی شروع شد."
+            return "TEXT:🌪 حالت آشوب انتخاب شد و بازی آغاز شد؛ نقش‌ها به‌صورت تصادفی توزیع شدند."
         return "TEXT:🌪 حالت آشوب فعال شد؛ بازی با رسیدن به حداقل ۵ نفر یا پایان زمان ثبت‌نام شروع می‌شود."
     if message.lower().startswith("/extend") or message.lower().startswith("تمدید ") or message == "⏳ تمدید ۶۰ ثانیه":
         if not room or room.get("group") != chat_id:

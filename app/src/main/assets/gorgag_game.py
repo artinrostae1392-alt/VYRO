@@ -1008,7 +1008,7 @@ def _route(message):
             _save(state)
             return "TEXT:🌪 حالت آشوب فعال شد و بازی شروع شد."
         return "TEXT:🌪 حالت آشوب فعال شد؛ بازی با رسیدن به حداقل ۵ نفر یا پایان زمان ثبت‌نام شروع می‌شود."
-    if message.lower().startswith("/extend") or message.lower().startswith("تمدید "):
+    if message.lower().startswith("/extend") or message.lower().startswith("تمدید ") or message == "⏳ تمدید ۶۰ ثانیه":
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه اتاق بفرست."
         if str(room.get("creator_id", "")) != sender_id:
@@ -1017,14 +1017,14 @@ def _route(message):
             return "TEXT:فقط زمان ثبت‌نام قابل تمدید است."
         parts = message.replace("تمدید", "/extend", 1).split()
         try:
-            seconds = int(parts[1]) if len(parts) > 1 else 60
+            seconds = 60 if message == "⏳ تمدید ۶۰ ثانیه" else int(parts[1]) if len(parts) > 1 else 60
         except Exception:
             seconds = 0
         if seconds < 15 or seconds > 300:
             return "TEXT:مقدار تمدید باید بین ۱۵ تا ۳۰۰ ثانیه باشد."
         room["join_until"] = max(time.time(), float(room.get("join_until", time.time()))) + seconds
         _save(state)
-        return "TEXT:⏳ زمان ثبت‌نام " + str(seconds) + " ثانیه تمدید شد."
+        return _lobby_keyboard(room, "⏳ زمان ثبت‌نام " + str(seconds) + " ثانیه تمدید شد.")
     if message.lower() in ("/config", "تنظیمات", "⚙️ تنظیمات اتاق"):
         if not room or room.get("group") != chat_id:
             return "TEXT:تنظیمات را داخل گروه اتاق باز کن."

@@ -1017,50 +1017,40 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "READY-MADE TEMPLATES" else "قالب‌های آماده",
                         color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(if (en) "Loading a template replaces the editor contents for the selected bot."
-                        else "با انتخاب قالب، محتوای ویرایشگر برای ربات انتخاب‌شده جایگزین می‌شود.",
+                        else "با انتخاب قالب، محتوای ویرایشگر همان ربات انتخاب‌شده جایگزین می‌شود.",
                         color = muted, fontSize = 10.sp)
                     val templateRows = listOf(
                         listOf("custom_reply_keyboard.py" to "پاسخ خودکار", "scheduled_publisher.py" to "زمان‌بندی"),
                         listOf("minecraft_auto_poster.py" to "ماینکرفت", "instagram_downloader.py" to "دانلودر اینستاگرام"),
-                        listOf("voice_maker.py" to "VoiceMaker")
+                        listOf("voice_maker.py" to "VoiceMaker"),
+                        listOf("gorgag_game.py" to "🐺 گورگگ")
                     )
                     templateRows.forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             row.forEach { (file, label) ->
+                                val rubikaOnly = file == "gorgag_game.py"
                                 OutlinedButton(
+                                    enabled = !rubikaOnly || selectedBot?.platform == "rubika",
                                     onClick = {
                                         runCatching {
                                             source = context.assets.open(file).bufferedReader().use { it.readText() }
                                             saved = false
-                                            status = "قالب «$label» برای «${selectedBot?.name}» بارگذاری شد؛ هنوز ذخیره نشده است."
-                                        }.onFailure { status = it.message ?: "قالب پیدا نشد." }
+                                            status = if (en) "Template loaded for the selected bot. Save the code to apply it."
+                                                else "قالب «$label» برای «${selectedBot?.name}» بارگذاری شد؛ برای اعمال، ذخیره کد را بزن."
+                                        }.onFailure { status = it.message ?: if (en) "Template not found." else "قالب پیدا نشد." }
                                     },
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text(label, fontSize = 10.sp, maxLines = 2, lineHeight = 13.sp) }
+                                ) { Text(label, fontSize = 10.sp, maxLines = 1) }
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (source.isBlank()) status = "اول کد را وارد یا در ویرایشگر بنویس، بعد آن را قالب کن."
-                                else if (source.length > 128_000) status = "حجم کد بیشتر از ۱۲۸ کیلوبایت است."
-                                else {
-                                    newTemplateName = ""
-                                    showSaveTemplateDialog = true
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Filled.Add, null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("ذخیره کد به‌عنوان قالب", fontSize = 11.sp)
-                        }
-                    }
+                    Text(
+                        if (en) "Gorgag is a Rubika-only game template. It is enabled only when the selected bot is a Rubika bot."
+                        else "قالب گورگگ مخصوص ربات روبیکاست؛ فقط وقتی ربات روبیکا انتخاب شده باشد فعال می‌شود.",
+                        color = muted, fontSize = 10.sp, lineHeight = 14.sp
+                    )
                     if (customTemplates.isNotEmpty()) {
                         Text(if (en) "MY TEMPLATES" else "قالب‌های من",
                             color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp)

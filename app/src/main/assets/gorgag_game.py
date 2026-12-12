@@ -484,7 +484,8 @@ def _night_resolve(room):
     target_id = ""
     if wolves:
         # The alpha wolf's choice takes priority; otherwise use the pack majority.
-        alpha = next((p for p in wolves if p.get("role") == "گورگ‌سالار"), None)
+        alpha = next((p for p in wolves if p.get("role") == "گورگ‌سالار"
+                      and p.get("action") != "__PASS__"), None)
         if alpha:
             target_id = alpha.get("action", "")
         counts = {}

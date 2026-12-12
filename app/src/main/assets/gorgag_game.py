@@ -28,6 +28,10 @@ ROLE_INFO = {
     "نجاتگر بره": "یک بار در بازی می‌تواند قربانی حمله شب را نجات دهد.",
     "جاسوس بره": "هر شب می‌تواند بفهمد آیا هدف عضو تیم گورگ است یا نه.",
     "پیشگوی تازه‌کار": "یک بار در بازی می‌تواند تیم یک بازیکن را بررسی کند.",
+    "ردیاب بره": "هر شب می‌فهمد بازیکن انتخاب‌شده توانایی شبانه دارد یا نه.",
+    "پژوهشگر بره": "یک بار در بازی نقش دقیق یک بازیکن را بررسی می‌کند.",
+    "سخنگوی بره": "یک بار در بازی می‌تواند وزن رأی خود را دو برابر کند.",
+    "هم‌پیمان بره": "در آغاز بازی هم‌پیمان خود را می‌شناسد و از خروج او باخبر می‌شود.",
     "کدخدا بره": "یک بار از حذف با رأی روز جان سالم به در می‌برد.",
     "شاهزاده بره": "اولین بار که با رأی روز انتخاب شود، از حذف نجات پیدا می‌کند.",
     "بره ساده": "با دقت در بحث‌ها و رأی‌دادن به بره‌ها کمک می‌کند.",
@@ -38,7 +42,8 @@ ROLE_ORDER = [
     "گورگ", "گورگ‌سالار", "گرگ‌نما", "دکتر بره", "کارآگاه بره",
     "پیشگو بره", "نگهبان بره", "شکارچی بره", "شهردار بره",
     "قاضی بره", "نجاتگر بره", "جاسوس بره", "پیشگوی تازه‌کار",
-    "کدخدا بره", "شاهزاده بره", "بره ساده", "بره نگهبان"
+    "کدخدا بره", "شاهزاده بره", "بره ساده", "بره نگهبان",
+    "ردیاب بره", "پژوهشگر بره", "سخنگوی بره", "هم‌پیمان بره"
 ]
 
 def handle_message(text):
@@ -289,21 +294,18 @@ def _join(code, private_id):
     return "✅ وارد اتاق شدی. تعداد بازیکنان: " + str(len(players)) + "/" + str(capacity)
 
 def _role_deck(count, mode="normal"):
+    # Normal mode balances teams and draws special roles without a fixed order.
+    wolf_count = max(1, count // 5) if mode == "chaos" else (1 if count <= 7 else (2 if count <= 11 else 3))
+    wolves = random.sample(list(WOLF_ROLES), min(wolf_count, len(WOLF_ROLES)))
+    while len(wolves) < wolf_count:
+        wolves.append("گورگ")
+    village_pool = [r for r in ROLE_ORDER if r not in WOLF_ROLES and r != "بره ساده"]
     if mode == "chaos":
-        wolf_count = max(1, count // 5)
-        wolves = [random.choice(list(WOLF_ROLES)) for _ in range(wolf_count)]
-        village = [r for r in ROLE_ORDER if r not in WOLF_ROLES]
-        roles = wolves + [random.choice(village) for _ in range(count - wolf_count)]
-    elif count == 5:
-        roles = ["گورگ", "دکتر بره", "کارآگاه بره", "بره ساده", "بره ساده"]
-    elif count == 6:
-        roles = ["گورگ", "دکتر بره", "کارآگاه بره", "پیشگو بره", "بره ساده", "بره ساده"]
+        roles = wolves + [random.choice(village_pool + ["بره ساده"]) for _ in range(count - wolf_count)]
     else:
-        wolf_count = 1 if count <= 7 else (2 if count <= 11 else 3)
-        roles = ["گورگ"] + (["گورگ‌سالار", "گرگ‌نما"][:wolf_count-1])
-        village = [r for r in ROLE_ORDER if r not in WOLF_ROLES]
-        roles += village[:count - wolf_count]
-        roles = roles[:count]
+        special_count = min(max(2, count // 2), max(0, count - wolf_count - 1))
+        roles = wolves + random.sample(village_pool, min(special_count, len(village_pool)))
+        roles += ["بره ساده"] * (count - len(roles))
     random.shuffle(roles)
     return roles
 
@@ -324,9 +326,11 @@ def _role_keyboard(room, player):
         elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
             options = list(alive)
             prefix = "حفاظت:"
-        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار"):
+        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
             if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
                 return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
+            if role == "پژوهشگر بره" and "research" in player.get("used", []):
+                return "TEXT:بررسی یک‌باره پژوهشگر قبلاً استفاده شده است."
             options = [p for p in alive if p["chat"] != player["chat"]]
             prefix = "بررسی:"
         elif role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player["chat"]):
@@ -363,6 +367,15 @@ def _start(state, room, mode=None):
             room["status"] = "cancelled"
             _send(room["group"], "⛔ بازی لغو شد؛ همه بازیکنان باید قبلاً پیوی ربات را باز کرده باشند.")
             return False
+    allies = [p for p in players if p.get("role") == "هم‌پیمان بره"]
+    if len(allies) >= 2:
+        for p in allies:
+            other = next((x for x in allies if x is not p), None)
+            if other:
+                try:
+                    _send(p["chat"], "🤝 هم‌پیمان تو: " + other.get("name", "بازیکن"))
+                except Exception:
+                    pass
     _send(room["group"], "🎮 بازی شروع شد! نقش‌ها در پیوی ارسال شدند.\n🌙 شب اول آغاز شد.")
     _push_phase_keyboards(room)
     return True
@@ -481,7 +494,7 @@ def _day_resolve(room):
     for p in alive:
         target_id = str(p.get("vote", ""))
         if target_id and target_id in alive_ids:
-            weight = 2 if p.get("role") == "شهردار بره" else 1
+            weight = 2 if (p.get("role") == "شهردار بره" or (p.get("role") == "سخنگوی بره" and "double_vote" in p.get("used", []))) else 1
             counts[target_id] = counts.get(target_id, 0) + weight
     message = "🗳 رأی‌گیری تمام شد."
     if counts:
@@ -589,11 +602,17 @@ def _apply_action(state, room, player, target):
         player["used"].append("rescue")
         player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."
-    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار"):
+    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
         if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
             return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
         is_wolf = target.get("role") in WOLF_ROLES
-        if role == "کارآگاه بره":
+        if role == "ردیاب بره":
+            active_roles = WOLF_ROLES | {"دکتر بره", "نگهبان بره", "نجاتگر بره", "کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "پژوهشگر بره", "ردیاب بره"}
+            info = "بله؛ نقش او توانایی شبانه دارد." if target.get("role") in active_roles else "خیر؛ نقش او توانایی شبانه ندارد."
+        elif role == "پژوهشگر بره":
+            info = "نقش دقیق او: " + target.get("role", "نامشخص")
+            player.setdefault("used", []).append("research")
+        elif role == "کارآگاه بره":
             info = "عضو تیم گورگ است." if is_wolf else "عضو تیم بره‌هاست."
         elif role == "پیشگو بره":
             info = "نقش او: " + target.get("role", "نامشخص")
@@ -765,6 +784,10 @@ def _route(message):
         if games >= 10: achievements.append("🎖 ده بازی انجام‌شده")
         if wins >= 5: achievements.append("🏆 پنج پیروزی")
         return "TEXT:🎖 دستاوردها\n" + ("\n".join(achievements) if achievements else "هنوز دستاوردی باز نشده است.")
+    if message.lower() in ("/rules", "/قوانین", "قوانین بازی"):
+        return "TEXT:📜 قوانین گورگگ\n۱. نقش‌ها در پیوی ارسال می‌شوند؛ پیش از بازی پیوی ربات را باز کنید.\n۲. در شب فقط توانایی نقش خود را استفاده کنید.\n۳. در روز گفت‌وگو و رأی‌گیری کنید.\n۴. اطلاعات خصوصی نقش خود را فاش نکنید مگر توانایی نقش اجازه دهد.\n۵. بازی با پیروزی یکی از دو تیم پایان می‌یابد."
+    if message.lower() in ("/modes", "حالت‌ها"):
+        return "TEXT:🎲 حالت عادی: نقش‌ها با توزیع متعادل انتخاب می‌شوند.\n🌪 حالت آشوب: ترکیب نقش‌ها تصادفی است و تعداد گورگ‌ها محدود می‌ماند."
     if message.lower() in ("/ping", "پینگ"):
         return "TEXT:🏓 گورگگ فعاله."
     if message.lower() in ("/version", "نسخه"):
@@ -861,6 +884,20 @@ def _route(message):
             subscribers.append(participant["chat"])
         _save(state)
         return "TEXT:🔔 اعلان شروع ثبت‌نام دور بعدی برایت فعال شد."
+    if message.lower() in ("/endgame", "/abort", "پایان بازی"):
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند بازی را پایان دهد."
+        if room.get("status") not in ("open", "playing"):
+            return "TEXT:اتاق فعالی وجود ندارد."
+        room["status"] = "cancelled"
+        _save(state)
+        _send(room["group"], "⛔ بازی به درخواست سازنده پایان یافت.")
+        for p in room.get("players", []):
+            try:
+                _send(p["chat"], "⛔ بازی پایان یافت.")
+            except Exception:
+                pass
+        return "TEXT:بازی پایان یافت."
     if message.lower() in ("/cancelroom", "لغو اتاق", "⛔ لغو اتاق"):
         if not room:
             return "TEXT:اتاق فعالی پیدا نشد."
@@ -897,6 +934,16 @@ def _route(message):
         return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
     if not player:
         return "SILENT:"
+    if message.lower() in ("/doublevote", "رأی دوبرابر", "🗳 رأی دوبرابر"):
+        if not player or player.get("role") != "سخنگوی بره":
+            return "TEXT:این توانایی فقط برای سخنگوی بره است."
+        if room.get("phase") != "day":
+            return "TEXT:رأی دوبرابر فقط در مرحله روز فعال است."
+        if "double_vote" in player.get("used", []):
+            return "TEXT:رأی دوبرابر قبلاً استفاده شده است."
+        player.setdefault("used", []).append("double_vote")
+        _save(state)
+        return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت."
     if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):
         if room.get("status") != "playing":
             return "TEXT:بازی هنوز شروع نشده است."

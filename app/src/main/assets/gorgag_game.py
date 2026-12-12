@@ -334,50 +334,100 @@ def _role_deck(count, mode="normal", enabled_roles=None):
     random.shuffle(roles)
     return roles
 
+
+def _game_navigation_rows():
+    return [
+        ["👥 فهرست بازیکنان", "📊 وضعیت اتاق"],
+        ["🎭 فهرست نقش‌ها", "📊 آمار من"],
+        ["📖 راهنمای بازی", "🏠 منوی اصلی"]
+    ]
+
+
 def _role_keyboard(room, player):
     alive = _alive(room)
-    options = []
-    if room.get("phase") == "judge":
-        return "TEXT:قاضی در حال تصمیم‌گیری است؛ تا پایان این مرحله منتظر بمان."
-    if player.get("role") == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player.get("chat", "")):
+    role = player.get("role", "")
+    phase = room.get("phase")
+    navigation = _game_navigation_rows()
+
+    if phase == "judge":
+        return _keyboard(
+            "⚖️ مرحله تصمیم قاضی بره است. فقط قاضی انتخاب‌کننده می‌تواند نتیجه تساوی را مشخص کند.",
+            navigation
+        )
+    if role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player.get("chat", "")):
         options = [p for p in alive if p["chat"] != player["chat"]]
-        return _keyboard("🏹 یک بازیکن را با خودت از بازی خارج کن:",
-                         [["شکار:" + _player_label(room, p)] for p in options])
-    if room.get("phase") == "day":
-        return "TEXT:☀️ زمان گفت‌وگو است؛ رأی‌گیری هنوز شروع نشده."
-    if room.get("phase") == "vote":
+        rows = [["شکار:" + _player_label(room, p)] for p in options]
+        rows.extend(navigation)
+        return _keyboard(
+            "🏹 فرصت پایانی شکارچی\n"
+            "یک بازیکن را انتخاب کن تا همراهت از بازی خارج شود. این انتخاب قابل بازگشت نیست.",
+            rows
+        )
+    if phase == "hunter":
+        return _keyboard("🎯 شکارچی در حال انجام انتخاب پایانی است؛ پس از آن بازی ادامه پیدا می‌کند.", navigation)
+    if phase == "day":
+        return _keyboard(
+            "☀️ روز " + str(room.get("round", 1)) + " — زمان گفت‌وگو\n"
+            "درباره اتفاقات شب گذشته صحبت کنید و سرنخ‌ها را بررسی کنید. "
+            "رأی‌گیری پس از پایان زمان گفت‌وگو آغاز می‌شود.",
+            navigation
+        )
+    if phase == "vote":
         if player.get("vote"):
-            return "TEXT:✅ رأی تو ثبت شده است؛ منتظر پایان رأی‌گیری بمان."
+            return _keyboard("✅ رأی تو ثبت شده است. تا پایان رأی‌گیری می‌توانی وضعیت و فهرست بازیکنان را ببینی.", navigation)
         options = [p for p in alive if p["chat"] != player["chat"]]
         rows = [["رأی:" + _player_label(room, p)] for p in options]
         rows.append(["⏭ رأی نمی‌دهم"])
-        return _keyboard("🗳 زمان رأی‌گیری است؛ یک بازیکن را انتخاب کن یا رأی ممتنع بده:", rows)
-    if room.get("phase") == "night":
-        role = player.get("role")
+        rows.extend(navigation)
+        return _keyboard(
+            "🗳 مرحله رأی‌گیری — روز " + str(room.get("round", 1)) + "\n"
+            "با توجه به گفت‌وگوها یک نفر را انتخاب کن. اگر نمی‌خواهی به کسی رأی بدهی، رأی ممتنع را بزن.",
+            rows
+        )
+    if phase == "night":
         if role in WOLF_ROLES:
             options = [p for p in alive if p.get("role") not in WOLF_ROLES]
             prefix = "هدف:"
+            prompt = "🐺 هم‌تیمی‌های تو در انتخاب شبانه شرکت می‌کنند. هدف گروه را انتخاب کن؛ نتیجه بر اساس رأی گروه تعیین می‌شود."
         elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
             options = list(alive)
             prefix = "حفاظت:"
+            prompt = {
+                "دکتر بره": "🩺 یک بازیکن را برای نجات از حمله شب انتخاب کن.",
+                "نگهبان بره": "🛡 یک بازیکن را برای محافظت انتخاب کن؛ نمی‌توانی دو شب پیاپی از یک نفر محافظت کنی.",
+                "نجاتگر بره": "✨ یک بازیکن را برای نجات انتخاب کن. این توانایی فقط یک بار در بازی قابل استفاده است."
+            }.get(role, "یک بازیکن را انتخاب کن.")
         elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
             if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
-                return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
+                return _keyboard("🔎 توانایی یک‌باره پیشگوی تازه‌کار را قبلاً استفاده کرده‌ای.", navigation)
             if role == "پژوهشگر بره" and "research" in player.get("used", []):
-                return "TEXT:بررسی یک‌باره پژوهشگر قبلاً استفاده شده است."
+                return _keyboard("🔎 بررسی یک‌باره پژوهشگر قبلاً استفاده شده است.", navigation)
             options = [p for p in alive if p["chat"] != player["chat"]]
             prefix = "بررسی:"
-        elif role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player["chat"]):
-            options = [p for p in alive if p["chat"] != player["chat"]]
-            prefix = "شکار:"
+            prompt = {
+                "کارآگاه بره": "🕵️ یک بازیکن را بررسی کن تا از تیم او باخبر شوی.",
+                "پیشگو بره": "🔮 یک بازیکن را انتخاب کن تا نقش دقیق او را ببینی.",
+                "جاسوس بره": "🕶 یک بازیکن را بررسی کن تا بفهمی نشانه‌ای از تیم گورگ دارد یا نه.",
+                "پیشگوی تازه‌کار": "🔎 یک بار در بازی می‌توانی تیم یک بازیکن را بررسی کنی.",
+                "ردیاب بره": "🐾 یک بازیکن را بررسی کن تا بفهمی نقش او توانایی شبانه دارد یا نه.",
+                "پژوهشگر بره": "📚 یک بار در بازی می‌توانی نقش دقیق یک بازیکن را بررسی کنی."
+            }.get(role, "یک بازیکن را بررسی کن.")
         else:
-            return "TEXT:نقش تو در این شب انتخابی ندارد؛ منتظر صبح بمان."
-        rows = [[prefix + _player_label(room, p)] for p in options]
+            return _keyboard(
+                "🌙 شب " + str(room.get("round", 1)) + "\n"
+                "در این مرحله توانایی شبانه‌ای برای نقش تو فعال نیست. منتظر اعلام صبح بمان.",
+                navigation
+            )
+        rows = [["بررسی:" + _player_label(room, p)] if prefix == "بررسی:" else
+                [prefix + _player_label(room, p)] for p in options]
         rows.append(["⏭ رد کردن این شب"])
-        return _keyboard("🌙 نوبت شب است. یکی از گزینه‌ها را لمس کن یا اگر نمی‌خواهی توانایی‌ات را استفاده کنی، رد کن:", rows)
-    options = [p for p in alive if p["chat"] != player["chat"]]
-    return _keyboard("☀️ برای رأی‌دادن، نام یک بازیکن را لمس کن:", 
-                     [[ "رأی:" + _player_label(room, p)] for p in options])
+        rows.extend(navigation)
+        return _keyboard(
+            "🌙 شب " + str(room.get("round", 1)) + " — " + role + "\n" + prompt +
+            "\nاگر نمی‌خواهی از توانایی‌ات استفاده کنی، می‌توانی این شب را رد کنی.",
+            rows
+        )
+    return _keyboard("🎮 بازی در جریان است. برای دیدن وضعیت یا راهنما از منوی زیر استفاده کن.", navigation)
 
 def _start(state, room, mode=None):
     players = room["players"]
@@ -412,7 +462,7 @@ def _start(state, room, mode=None):
                 _send(p["chat"], "🤝 هم‌پیمان تو: " + other.get("name", "بازیکن"))
             except Exception:
                 pass
-    _send(room["group"], "🎮 بازی شروع شد! نقش‌ها در پیوی ارسال شدند.\n🌙 شب اول آغاز شد.")
+    _send(room["group"], "🎮 بازی گورگگ آغاز شد!\n🌙 شب اول شروع شده است. لطفاً انتخاب شبانه‌ات را در پیوی ربات ثبت کن.\n⏳ زمان هر مرحله محدود است؛ وضعیت بازی از منوی ربات در دسترس است.")
     _push_phase_keyboards(room)
     return True
 
@@ -443,7 +493,7 @@ def _begin_night(room, now=None, increment=True):
     for p in room.get("players", []):
         p["action"] = ""
         p["vote"] = ""
-    _send(room["group"], "🌙 شب " + str(room.get("round", 1)) + " آغاز شد.")
+    _send(room["group"], "🌙 شب " + str(room.get("round", 1)) + " آغاز شد.\nنقش‌هایی که توانایی شبانه دارند، انتخاب خود را در پیوی ربات ثبت کنند.")
     _push_phase_keyboards(room)
 
 def _begin_day(room, now=None):
@@ -454,7 +504,7 @@ def _begin_day(room, now=None):
     for p in room.get("players", []):
         p["vote"] = ""
         p["action"] = ""
-    _send(room["group"], "☀️ روز آغاز شد؛ زمان گفت‌وگو و بررسی سرنخ‌هاست. رأی‌گیری پس از پایان این مرحله فعال می‌شود.")
+    _send(room["group"], "☀️ روز " + str(room.get("round", 1)) + " آغاز شد!\nاکنون زمان گفت‌وگو و بررسی اتفاقات شب گذشته است.\n🗳 رأی‌گیری پس از پایان زمان گفت‌وگو فعال می‌شود.")
     _push_phase_keyboards(room)
 
 def _open_hunter_choice(room, next_phase):
@@ -466,7 +516,7 @@ def _open_hunter_choice(room, next_phase):
     room["hunter_return_phase"] = next_phase
     room["phase"] = "hunter"
     room["phase_until"] = time.time() + 30
-    _send(room["group"], "🎯 شکارچی فرصت آخرش را دارد؛ پس از انتخاب او بازی ادامه پیدا می‌کند.")
+    _send(room["group"], "🎯 توانایی پایانی شکارچی فعال شده است.\nپس از انتخاب او، مرحله بعدی بازی آغاز خواهد شد.")
     _push_player_keyboard(room, hunter)
     return True
 
@@ -606,7 +656,7 @@ def _day_resolve(room):
                 room["judge_choices"] = chosen
                 room["phase"] = "judge"
                 room["phase_until"] = time.time() + 30
-                _send(room["group"], "⚖️ قاضی بره در حال شکستن تساوی است.")
+                _send(room["group"], "⚖️ رأی‌ها مساوی شده‌اند.\nقاضی بره اکنون نتیجه را بین گزینه‌های مساوی مشخص می‌کند.")
                 _push_player_keyboard(room, judge)
                 return
             message += "\nرأی مساوی شد؛ کسی حذف نشد."
@@ -808,7 +858,7 @@ def _tick():
                 room["phase_until"] = now + int(settings.get("vote_seconds", settings.get("phase_seconds", PHASE_SECONDS)))
                 for voter in _alive(room):
                     voter["vote"] = ""
-                _send(room["group"], "🗳 زمان گفت‌وگو تمام شد؛ رأی‌گیری آغاز شد.")
+                _send(room["group"], "🗳 زمان گفت‌وگو به پایان رسید.\nرأی‌گیری روز " + str(room.get("round", 1)) + " آغاز شد؛ انتخاب خود را در پیوی ربات ثبت کنید.")
                 _push_phase_keyboards(room)
             elif room.get("phase") == "vote":
                 _day_resolve(room)

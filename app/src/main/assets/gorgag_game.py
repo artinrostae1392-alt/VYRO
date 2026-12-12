@@ -16,7 +16,7 @@ PHASE_SECONDS = 60
 
 ROLE_INFO = {
     "گورگ": "هر شب با گورگ‌های دیگر یک بره را برای حذف انتخاب می‌کند.",
-    "گورگ‌سالار": "عضو تیم گورگ؛ رأی او در تصمیم شبانه اولویت دارد.",
+    "گورگ‌سالار": "عضو تیم گورگ؛ در صورت مساوی‌شدن رأی‌های شبانه، انتخاب او تعیین‌کننده است.",
     "گرگ‌نما": "عضو تیم گورگ؛ در شب به حذف یک بره کمک می‌کند.",
     "دکتر بره": "هر شب یک نفر را از حمله گورگ نجات می‌دهد.",
     "کارآگاه بره": "هر شب می‌تواند تیم یک بازیکن را بررسی کند.",
@@ -528,7 +528,7 @@ def _night_resolve(room):
             message += "\n✨ نجاتگر با توانایی خود از حذف نجات پیدا کرد."
         else:
             _eliminate(room, target)
-            message += "\n💤 " + target.get("name", "یک بازیکن") + " شبانه از بازی خارج شد."
+            message += "\n💤 " + target.get("name", "یک بازیکن") + " — نقش: " + target.get("role", "نامشخص") + "؛ شبانه از بازی خارج شد."
     else:
         message += "\n🐑 کسی در حمله شب حذف نشد."
     _send(room["group"], message)
@@ -568,7 +568,7 @@ def _day_resolve(room):
                 message += "\n👑 شاهزاده بره با توانایی ویژه از رأی نجات پیدا کرد."
             elif out:
                 _eliminate(room, out)
-                message += "\n⚖️ " + out.get("name", "یک بازیکن") + " با رأی از بازی خارج شد."
+                message += "\n⚖️ " + out.get("name", "یک بازیکن") + " — نقش: " + out.get("role", "نامشخص") + "؛ با رأی از بازی خارج شد."
         else:
             judge = next((p for p in alive if p.get("role") == "قاضی بره" and "judge" not in p.get("used", [])), None)
             if judge:
@@ -601,7 +601,7 @@ def _apply_action(state, room, player, target):
         _eliminate(room, target)
         room.pop("hunter_pending", None)
         next_phase = room.pop("hunter_return_phase", "night")
-        _send(room["group"], "🎯 انتخاب آخر شکارچی ثبت شد؛ بازی ادامه پیدا می‌کند.")
+        _send(room["group"], "🎯 شکارچی " + target.get("name", "بازیکن") + " — نقش: " + target.get("role", "نامشخص") + " را از بازی خارج کرد.")
         winner = _winner(room)
         if winner:
             _finish(room, winner)
@@ -634,7 +634,7 @@ def _apply_action(state, room, player, target):
         _eliminate(room, target)
         room.pop("judge_pending", None)
         room.pop("judge_choices", None)
-        _send(room["group"], "⚖️ قاضی رأی مساوی را شکست؛ " + target.get("name", "بازیکن") + " حذف شد.")
+        _send(room["group"], "⚖️ قاضی رأی مساوی را شکست؛ " + target.get("name", "بازیکن") + " — نقش: " + target.get("role", "نامشخص") + " از بازی خارج شد.")
         winner = _winner(room)
         if winner:
             _finish(room, winner)

@@ -663,7 +663,7 @@ def _day_resolve(room):
         abstentions = sum(1 for voter in alive if voter.get("vote") == "__PASS__")
         if abstentions:
             tally_lines.append("• رأی ممتنع: " + str(abstentions))
-        message += "\\n" + "\\n".join(tally_lines)
+        message += "\n" + "\n".join(tally_lines)
         highest = max(counts.values())
         chosen = [k for k, v in counts.items() if v == highest]
         if len(chosen) == 1:

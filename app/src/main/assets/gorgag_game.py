@@ -293,13 +293,14 @@ def _join(code, private_id):
         _save(state)
     return "✅ وارد اتاق شدی. تعداد بازیکنان: " + str(len(players)) + "/" + str(capacity)
 
-def _role_deck(count, mode="normal"):
-    # Normal mode balances teams and draws special roles without a fixed order.
+def _role_deck(count, mode="normal", enabled_roles=None):
+    # Wolves are core roles; village special roles can be configured per room.
     wolf_count = max(1, count // 5) if mode == "chaos" else (1 if count <= 7 else (2 if count <= 11 else 3))
     wolves = random.sample(list(WOLF_ROLES), min(wolf_count, len(WOLF_ROLES)))
     while len(wolves) < wolf_count:
         wolves.append("گورگ")
-    village_pool = [r for r in ROLE_ORDER if r not in WOLF_ROLES and r != "بره ساده"]
+    allowed = set(enabled_roles) if enabled_roles is not None else set(ROLE_ORDER)
+    village_pool = [r for r in ROLE_ORDER if r not in WOLF_ROLES and r != "بره ساده" and r in allowed]
     if mode == "chaos":
         roles = wolves + [random.choice(village_pool + ["بره ساده"]) for _ in range(count - wolf_count)]
     else:
@@ -358,7 +359,7 @@ def _start(state, room, mode=None):
         return False
     mode = mode or settings.get("mode", "normal")
     settings["mode"] = mode
-    roles = _role_deck(len(players), mode)
+    roles = _role_deck(len(players), mode, settings.get("enabled_roles"))
     room.update({"status": "playing", "phase": "night",
                  "phase_until": time.time() + int(settings.get("phase_seconds", PHASE_SECONDS)), "round": 1,
                  "night_target": "", "night_saved": "", "night_guarded": "",
@@ -818,7 +819,19 @@ def _config_keyboard(room):
          ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
          ["⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه"],
          ["👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"],
+         ["🎭 تنظیم نقش‌ها"],
          ["❌ بستن تنظیمات"]])
+
+
+def _role_settings_keyboard(room):
+    enabled = set(room.setdefault("settings", {}).get("enabled_roles", ROLE_ORDER))
+    rows = []
+    for role in ROLE_ORDER:
+        if role in WOLF_ROLES or role == "بره ساده":
+            continue
+        rows.append(["نقش:" + role + (" ✅" if role in enabled else " 🚫")])
+    rows.append(["↩️ بازگشت به تنظیمات"])
+    return _keyboard("🎭 تنظیم نقش‌های اتاق\\nروی هر نقش بزن تا روشن یا خاموش شود. نقش‌های پایه گورگ و بره ساده همیشه فعال‌اند.", rows)
 
 def _main_keyboard(message="🐺 منوی گورگگ"):
     return _keyboard(message, [
@@ -933,6 +946,33 @@ def _route(message):
         if room.get("status") != "open":
             return "TEXT:تنظیمات فقط پیش از شروع بازی قابل تغییر است."
         return _config_keyboard(room)
+    if message == "🎭 تنظیم نقش‌ها":
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند نقش‌ها را تنظیم کند."
+        if room.get("status") != "open":
+            return "TEXT:تنظیم نقش‌ها پس از شروع بازی قفل می‌شود."
+        return _role_settings_keyboard(room)
+    if message == "↩️ بازگشت به تنظیمات":
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند تنظیمات را باز کند."
+        return _config_keyboard(room)
+    if message.startswith("نقش:"):
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند نقش‌ها را تغییر دهد."
+        if room.get("status") != "open":
+            return "TEXT:نقش‌ها پس از شروع بازی قابل تغییر نیستند."
+        role_name = message[4:].rsplit(" ", 1)[0].strip()
+        if role_name not in ROLE_ORDER or role_name in WOLF_ROLES or role_name == "بره ساده":
+            return "TEXT:این نقش قابل تغییر نیست."
+        settings = room.setdefault("settings", {})
+        enabled = set(settings.get("enabled_roles", ROLE_ORDER))
+        if role_name in enabled:
+            enabled.discard(role_name)
+        else:
+            enabled.add(role_name)
+        settings["enabled_roles"] = [r for r in ROLE_ORDER if r in enabled]
+        _save(state)
+        return _role_settings_keyboard(room)
     if message in ("🎲 حالت عادی", "🌪 حالت آشوب",
                    "⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه",
                    "⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه",

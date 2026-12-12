@@ -153,6 +153,16 @@ def _remaining(room):
         return 0
     return max(0, int(float(deadline) - time.time() + 0.999))
 
+def _phase_label(phase):
+    labels = {
+        "night": "🌙 شب و انتخاب نقش‌ها",
+        "day": "☀️ گفت‌وگوی روز",
+        "vote": "🗳 رأی‌گیری",
+        "judge": "⚖️ تصمیم قاضی",
+        "hunter": "🐑 انتخاب پایانی شکارچی",
+    }
+    return labels.get(str(phase or ""), "نامشخص")
+
 def _keyboard(message, rows):
     clean = []
     for row in rows:
@@ -830,7 +840,7 @@ def _tick():
             remaining = max(0, int(room.get("phase_until", 0) - now))
             warning_key = str(room.get("phase")) + ":" + str(room.get("round", 1))
             if 0 < remaining <= 30 and room.get("phase_notice_key") != warning_key:
-                _send(room["group"], "⏳ کمتر از ۳۰ ثانیه تا پایان مرحله «" + str(room.get("phase")) + "» باقی مانده است.")
+                _send(room["group"], "⏳ کمتر از ۳۰ ثانیه تا پایان مرحله «" + _phase_label(room.get("phase")) + "» باقی مانده است.")
                 room["phase_notice_key"] = warning_key
                 changed = True
     if changed:
@@ -1110,7 +1120,7 @@ def _route(message):
         if room.get("status") == "open":
             phase_text = "ثبت‌نام"
         else:
-            phase_text = str(room.get("phase", "نامشخص"))
+            phase_text = _phase_label(room.get("phase"))
         return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
     if not player:
         return "SILENT:"

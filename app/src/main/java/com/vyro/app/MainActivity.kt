@@ -275,12 +275,15 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var busy by remember { mutableStateOf(false) }
     var serviceRevision by remember { mutableIntStateOf(0) }
     var busyBotIds by remember { mutableStateOf(setOf<String>()) }
+    var startBotSelection by remember { mutableStateOf("") }
+    var startBotMenuOpen by remember { mutableStateOf(false) }
     val servicePrefs = remember { context.getSharedPreferences("instadl", Context.MODE_PRIVATE) }
     var statsByBot by remember { mutableStateOf<Map<String, BotUsageStats>>(emptyMap()) }
     var combinedUsage by remember { mutableStateOf(BotUsageStats()) }
 
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
+        if (startBotSelection.isBlank()) startBotSelection = bots.firstOrNull()?.id.orEmpty()
         while (true) { delay(3000); serviceRevision++ }
     }
     LaunchedEffect(bots) {
@@ -487,6 +490,52 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     title = if (en) "ALL BOTS • USAGE TREND" else "روند استفاده • مجموع همه ربات‌ها",
                     points = aggregateUsage.daily, fg = fg, muted = muted, card = card, en = en
                 )
+            }
+        }
+        item {
+            val chosen = bots.firstOrNull { it.id == startBotSelection }
+            val chosenSlot = (0..1).firstOrNull { slot ->
+                servicePrefs.getString("slot_account_id_$slot", "") == chosen?.id &&
+                    servicePrefs.getBoolean("service_active_$slot", false)
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = card), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (en) "QUICK BOT CONTROL" else "روشن کردن ربات انتخابی",
+                        color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(if (en) "Choose exactly which connected bot to start or stop."
+                        else "مشخص کن کدام ربات از فهرستت روشن یا خاموش شود.",
+                        color = muted, fontSize = 11.sp)
+                    Box {
+                        OutlinedButton(onClick = { startBotMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                            Text(chosen?.let { it.name + " • " + if (it.platform == "telegram") "Telegram" else "Rubika" }
+                                ?: if (en) "Select a bot" else "انتخاب ربات", modifier = Modifier.weight(1f))
+                            Text("⌄", color = Purple)
+                        }
+                        DropdownMenu(expanded = startBotMenuOpen, onDismissRequest = { startBotMenuOpen = false }) {
+                            bots.forEach { bot ->
+                                DropdownMenuItem(
+                                    text = { Text(bot.name + " • " + if (bot.platform == "telegram") "Telegram" else "Rubika") },
+                                    onClick = { startBotSelection = bot.id; startBotMenuOpen = false }
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { if (chosen != null) toggleBot(chosen, chosenSlot) },
+                        enabled = chosen != null && chosen.id !in busyBotIds,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(15.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor =
+                            if (chosenSlot != null) Color(0xFFD94D62) else Color(0xFF168D72))
+                    ) {
+                        Icon(Icons.Filled.PowerSettingsNew, null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (chosenSlot != null) (if (en) "STOP SELECTED BOT" else "خاموش کردن ربات انتخاب‌شده")
+                            else (if (en) "START SELECTED BOT" else "روشن کردن ربات انتخاب‌شده"),
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
             }
         }
         item {
@@ -808,6 +857,8 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     var installingPackages by remember { mutableStateOf(setOf<String>()) }
     var customTemplates by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var selectedStartBotId by remember { mutableStateOf("") }
+    var startBotMenuExpanded by remember { mutableStateOf(false) }
     var newTemplateName by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun persistTemplates(items: List<Triple<String, String, String>>) {
@@ -845,6 +896,7 @@ private fun CodeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
             if (id.isBlank() || name.isBlank() || code.isBlank()) null else Triple(id, name, code)
         }
         if (selectedId.isBlank()) selectedId = bots.firstOrNull()?.id.orEmpty()
+        if (selectedStartBotId.isBlank()) selectedStartBotId = bots.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(selectedId, bots) {
         if (selectedId.isNotBlank()) {

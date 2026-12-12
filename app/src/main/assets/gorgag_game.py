@@ -345,7 +345,8 @@ def _role_keyboard(room, player):
         else:
             return "TEXT:نقش تو در این شب انتخابی ندارد؛ منتظر صبح بمان."
         rows = [[prefix + _player_label(room, p)] for p in options]
-        return _keyboard("🌙 نوبت شب است. یکی از گزینه‌ها را لمس کن:", rows)
+        rows.append(["⏭ رد کردن این شب"])
+        return _keyboard("🌙 نوبت شب است. یکی از گزینه‌ها را لمس کن یا اگر نمی‌خواهی توانایی‌ات را استفاده کنی، رد کن:", rows)
     options = [p for p in alive if p["chat"] != player["chat"]]
     return _keyboard("☀️ برای رأی‌دادن، نام یک بازیکن را لمس کن:", 
                      [[ "رأی:" + _player_label(room, p)] for p in options])
@@ -461,9 +462,25 @@ def _finish(room, winner):
                        (" (زنده)" if p.get("alive") else " (حذف‌شده)"))
     _send(room["group"], "\n".join(summary))
 
+def _night_action_required(player):
+    role = player.get("role")
+    if role in WOLF_ROLES or role in {"دکتر بره", "نگهبان بره", "نجاتگر بره",
+            "کارآگاه بره", "پیشگو بره", "جاسوس بره", "ردیاب بره"}:
+        return True
+    if role == "پیشگوی تازه‌کار":
+        return "apprentice_check" not in player.get("used", [])
+    if role == "پژوهشگر بره":
+        return "research" not in player.get("used", [])
+    return False
+
+def _night_actions_complete(room):
+    required = [p for p in _alive(room) if _night_action_required(p)]
+    return bool(required) and all(bool(p.get("action")) for p in required)
+
 def _night_resolve(room):
     alive = _alive(room)
-    wolves = [p for p in alive if p.get("role") in WOLF_ROLES and p.get("action")]
+    wolves = [p for p in alive if p.get("role") in WOLF_ROLES
+              and p.get("action") and p.get("action") != "__PASS__"]
     target_id = ""
     if wolves:
         # The alpha wolf's choice takes priority; otherwise use the pack majority.
@@ -478,7 +495,7 @@ def _night_resolve(room):
             target_id = random.choice([k for k, v in counts.items() if v == highest])
     saved = room.get("night_saved", "")
     guarded = room.get("night_guarded", "")
-    protected = {x for x in (saved, guarded) if x}
+    protected = {x for x in (saved, guarded) if x and x != "__PASS__"}
     target = next((p for p in alive if str(p["chat"]) == str(target_id)), None)
     message = "🌅 صبح شد."
     if target and target_id not in protected:
@@ -661,6 +678,10 @@ def _apply_action(state, room, player, target):
     else:
         return "TEXT:نقش تو در این مرحله انتخابی ندارد."
     _save(state)
+    if room.get("phase") == "night" and _night_actions_complete(room):
+        _night_resolve(room)
+        _save(state)
+        return "TEXT:✅ " + result + " همه نقش‌های شب تصمیم گرفته‌اند؛ صبح شد."
     return "TEXT:✅ " + result
 
 def _leave_room(state, room, chat_id):
@@ -972,6 +993,21 @@ def _route(message):
         player["double_vote_pending"] = True
         _save(state)
         return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت؛ این اثر فقط برای یک رأی است."
+    if message in ("⏭ رد کردن این شب", "رد کردن این شب"):
+        if not player or room.get("status") != "playing" or room.get("phase") != "night":
+            return "TEXT:رد کردن فقط در مرحله شب و برای بازیکن زنده ممکن است."
+        if not player.get("alive") or not _night_action_required(player):
+            return "TEXT:نقش تو در این شب توانایی قابل‌ردکردنی ندارد."
+        if player.get("action"):
+            return "TEXT:انتخاب شبانه تو قبلاً ثبت شده است."
+        player["action"] = "__PASS__"
+        _save(state)
+        if _night_actions_complete(room):
+            _night_resolve(room)
+            _save(state)
+            return "TEXT:⏭ انتخابت رد شد؛ همه نقش‌های شب تصمیم گرفته‌اند و صبح شد."
+        return "TEXT:⏭ این شب از توانایی‌ات استفاده نمی‌کنی."
+
     if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):
         if room.get("status") != "playing":
             return "TEXT:بازی هنوز شروع نشده است."

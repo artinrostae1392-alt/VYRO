@@ -38,6 +38,11 @@ ROLE_INFO = {
     "صلح‌جوی بره": "تیم بره‌ها؛ یک بار در بازی هنگام رأی‌گیری می‌توانی از حذف روز جلوگیری کنی.",
     "خواب‌بان بره": "تیم بره‌ها؛ یک بار در بازی می‌توانی شب را آرام کنی تا توانایی‌های شبانه آن شب اثری نداشته باشند.",
     "گرگ‌نمای بره": "تیم بره‌ها؛ عضو واقعی تیم بره‌ها هستی، اما بررسی‌های تیمی تو را گورگ تشخیص می‌دهند.",
+    "دانای پیر": "تیم بره‌ها؛ یک بار می‌توانی از حمله شب جان سالم به در ببری.",
+    "احمق بره": "تیم بره‌ها؛ هر شب با بررسی یک بازیکن، نتیجه‌ای تصادفی دریافت می‌کنی.",
+    "خائن بره": "تیم بره‌ها؛ اگر همه گورگ‌ها از بازی خارج شوند، به تیم آن‌ها می‌پیوندی.",
+    "نفرین‌شده بره": "تیم بره‌ها؛ اگر گورگ‌ها تو را هدف بگیرند، به‌جای حذف‌شدن به تیم آن‌ها می‌پیوندی.",
+    "همزاد بره": "تیم بره‌ها؛ در شب اول یک بازیکن را به‌عنوان الگو انتخاب کن؛ اگر او حذف شود، نقش او را به ارث می‌بری.",
     "کدخدا بره": "تیم بره‌ها؛ یک بار از حذف‌شدن با رأی روز نجات پیدا می‌کنی.",
     "شاهزاده بره": "تیم بره‌ها؛ اولین بار که با رأی روز انتخاب شوی، از حذف نجات پیدا می‌کنی.",
     "بره ساده": "تیم بره‌ها؛ توانایی ویژه‌ای نداری. با گفت‌وگو، تحلیل رفتارها و رأی‌دادن به تیمت کمک کن.",
@@ -52,7 +57,8 @@ ROLE_ORDER = [
     "کدخدا بره", "شاهزاده بره", "بره ساده", "بره نگهبان",
     "ردیاب بره", "پژوهشگر بره", "سخنگوی بره", "هم‌پیمان بره",
     "چشم‌بان بره", "غیب‌گوی بره", "پیشگوی وارونه",
-    "صلح‌جوی بره", "خواب‌بان بره", "گرگ‌نمای بره"
+    "صلح‌جوی بره", "خواب‌بان بره", "گرگ‌نمای بره",
+    "دانای پیر", "احمق بره", "خائن بره", "نفرین‌شده بره", "همزاد بره"
 ]
 
 def handle_message(text):
@@ -412,7 +418,7 @@ def _role_keyboard(room, player):
                 "نگهبان بره": "🛡 یک بازیکن را برای محافظت انتخاب کن؛ نمی‌توانی دو شب پیاپی از یک نفر محافظت کنی.",
                 "نجاتگر بره": "✨ یک بازیکن را برای نجات انتخاب کن. این توانایی فقط یک بار در بازی قابل استفاده است."
             }.get(role, "یک بازیکن را انتخاب کن.")
-        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
+        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه", "احمق بره"):
             if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
                 return _keyboard("🔎 توانایی یک‌باره پیشگوی تازه‌کار را قبلاً استفاده کرده‌ای.", navigation)
             if role == "پژوهشگر بره" and "research" in player.get("used", []):
@@ -426,8 +432,15 @@ def _role_keyboard(room, player):
                 "پیشگوی تازه‌کار": "🔎 یک بار در بازی می‌توانی تیم یک بازیکن را بررسی کنی.",
                 "ردیاب بره": "🐾 یک بازیکن را بررسی کن تا بفهمی نقش او توانایی شبانه دارد یا نه.",
                 "پژوهشگر بره": "📚 یک بار در بازی می‌توانی نقش دقیق یک بازیکن را بررسی کنی.",
-                "پیشگوی وارونه": "🪞 یک بازیکن را بررسی کن؛ نتیجه، نقشی را نشان می‌دهد که او نیست."
+                "پیشگوی وارونه": "🪞 یک بازیکن را بررسی کن؛ نتیجه، نقشی را نشان می‌دهد که او نیست.",
+                "احمق بره": "🃏 یک بازیکن را بررسی کن؛ نتیجه‌ای تصادفی دریافت می‌کنی."
             }.get(role, "یک بازیکن را بررسی کن.")
+        elif role == "همزاد بره" and not player.get("model_chat"):
+            options = [p for p in alive if p["chat"] != player["chat"]]
+            rows = [["بررسی:" + _player_label(room, p)] for p in options]
+            rows.append(["⏭ رد کردن این شب"])
+            rows.extend(navigation)
+            return _keyboard("🪞 یک بازیکن را به‌عنوان الگوی خود انتخاب کن؛ اگر او حذف شود، نقش او را به ارث می‌بری.", rows)
         elif role == "خواب‌بان بره" and "sleep" not in player.get("used", []):
             return _keyboard(
                 "🌙 توانایی یک‌باره خواب‌بان آماده است. با انتخاب آن، همه توانایی‌های شبانه این دور بی‌اثر می‌شوند.",
@@ -526,6 +539,19 @@ def _start(state, room, mode=None):
 
 def _eliminate(room, player):
     player["alive"] = False
+    for twin in room.get("players", []):
+        if (twin.get("alive") and twin.get("role") == "همزاد بره"
+                and str(twin.get("model_chat", "")) == str(player.get("chat", ""))):
+            inherited = player.get("role", "بره ساده")
+            if inherited == "همزاد بره":
+                inherited = "بره ساده"
+            twin["role"] = inherited
+            twin["model_chat"] = ""
+            try:
+                team = "گورگ‌ها 🐺" if inherited in WOLF_ROLES else "بره‌ها 🐑"
+                _send(twin["chat"], "🪞 الگوی تو از بازی خارج شد؛ نقش تازه‌ات: " + inherited + "\nتیم تو: " + team)
+            except Exception:
+                pass
     if player.get("role") == "هم‌پیمان بره":
         partner = next((p for p in room.get("players", []) if str(p.get("chat")) == str(player.get("ally_chat", ""))), None)
         if partner and partner.get("alive"):
@@ -535,6 +561,14 @@ def _eliminate(room, player):
                 pass
     if player.get("role") == "شکارچی بره":
         room["hunter_pending"] = str(player["chat"])
+    if not any(p.get("alive") and p.get("role") in WOLF_ROLES for p in room.get("players", [])):
+        for traitor in room.get("players", []):
+            if traitor.get("alive") and traitor.get("role") == "خائن بره":
+                traitor["role"] = "گورگ"
+                try:
+                    _send(traitor["chat"], "🐺 همه گورگ‌ها از بازی خارج شدند؛ اکنون عضو تیم گورگ‌ها هستی.")
+                except Exception:
+                    pass
 
 def _begin_night(room, now=None, increment=True):
     now = time.time() if now is None else now
@@ -656,8 +690,10 @@ def _night_action_required(player):
         return "apprentice_check" not in used
     if role == "پژوهشگر بره":
         return "research" not in used
-    if role == "پیشگوی وارونه":
+    if role in ("پیشگوی وارونه", "احمق بره"):
         return True
+    if role == "همزاد بره":
+        return not bool(player.get("model_chat"))
     if role == "خواب‌بان بره":
         return "sleep" not in used
     return False
@@ -694,8 +730,18 @@ def _night_resolve(room, state=None):
     message = "🌅 صبح شد."
     if night_silenced:
         message += "\n🌙 خواب‌بان شب را آرام کرد؛ هیچ توانایی شبانه‌ای اثر نکرد."
+    elif target and target.get("role") == "نفرین‌شده بره":
+        target["role"] = "گورگ"
+        try:
+            _send(target["chat"], "🐺 گورگ‌ها تو را هدف گرفتند؛ نفرین فعال شد و اکنون عضو تیم گورگ‌ها هستی.")
+        except Exception:
+            pass
+        message += "\n🌙 نفرین‌شده به تیم گورگ‌ها پیوست."
     elif target and target_id not in protected:
-        if target.get("role") == "بره نگهبان" and "shield" not in target.get("used", []):
+        if target.get("role") == "دانای پیر" and "elder_save" not in target.get("used", []):
+            target.setdefault("used", []).append("elder_save")
+            message += "\n📜 دانای پیر با توانایی ویژه از حمله جان سالم به در برد."
+        elif target.get("role") == "بره نگهبان" and "shield" not in target.get("used", []):
             target["used"].append("shield")
             message += "\n🛡 یک بازیکن با توانایی ویژه از حمله جان سالم به در برد."
         elif target.get("role") == "نجاتگر بره" and "rescue" not in target.get("used", []):
@@ -888,6 +934,8 @@ def _apply_action(state, room, player, target):
         elif role == "پیشگوی وارونه":
             alternatives = [candidate for candidate in ROLE_ORDER if candidate != target.get("role")]
             info = "نقشی که او نیست: " + random.choice(alternatives)
+        elif role == "احمق بره":
+            info = "نتیجه تصادفی: " + random.choice(ROLE_ORDER)
         elif role == "کارآگاه بره":
             info = "عضو تیم گورگ است." if is_wolf else "عضو تیم بره‌هاست."
         elif role == "پیشگو بره":
@@ -899,6 +947,15 @@ def _apply_action(state, room, player, target):
             player.setdefault("used", []).append("apprentice_check")
         player["action"] = target_id
         result = "نتیجه بررسی در پیوی برایت ارسال شد."
+    elif role == "همزاد بره":
+        if player.get("model_chat"):
+            return "TEXT:الگوی تو قبلاً انتخاب شده است."
+        if target_id == str(player.get("chat", "")):
+            return "TEXT:نمی‌توانی خودت را الگو انتخاب کنی."
+        player["model_chat"] = target_id
+        player["action"] = target_id
+        _send(player["chat"], "🪞 الگوی تو ثبت شد: " + target.get("name", "بازیکن"))
+        result = "الگوی تو برای این بازی ثبت شد."
     elif role == "شکارچی بره":
         if str(room.get("hunter_pending", "")) != str(player["chat"]):
             return "TEXT:توانایی شکار فقط پس از حذف‌شدن فعال می‌شود."
@@ -1474,7 +1531,7 @@ def _route(message):
             elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
                 expected = "حفاظت:"
             elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره",
-                          "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
+                          "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه", "احمق بره", "همزاد بره"):
                 expected = "بررسی:"
         if not expected or action_type != expected:
             return "TEXT:این دکمه برای نقش یا مرحله فعلی تو معتبر نیست."

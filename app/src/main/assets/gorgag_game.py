@@ -282,7 +282,7 @@ def _join(code, private_id):
         "chat": str(private_id), "name": display_name,
         "sender_id": str(_env("SENDER_ID", private_id)),
         "alive": True, "role": "", "action": "", "vote": "",
-        "used": [], "last_guard": ""
+        "used": [], "last_guard": "", "double_vote_pending": False
     })
     _save(state)
     _send(room["group"], "✅ یک بازیکن وارد اتاق شد: " + str(len(players)) + "/" +
@@ -507,8 +507,12 @@ def _day_resolve(room):
     for p in alive:
         target_id = str(p.get("vote", ""))
         if target_id and target_id in alive_ids:
-            weight = 2 if (p.get("role") == "شهردار بره" or (p.get("role") == "سخنگوی بره" and "double_vote" in p.get("used", []))) else 1
+            weight = 2 if (p.get("role") == "شهردار بره" or
+                            (p.get("role") == "سخنگوی بره" and p.get("double_vote_pending"))) else 1
             counts[target_id] = counts.get(target_id, 0) + weight
+        for voter in alive:
+            if voter.get("role") == "سخنگوی بره":
+                voter["double_vote_pending"] = False
     message = "🗳 رأی‌گیری تمام شد."
     if counts:
         highest = max(counts.values())
@@ -567,8 +571,9 @@ def _apply_action(state, room, player, target):
         if not target.get("alive"):
             return "TEXT:این بازیکن دیگر در بازی نیست."
         player["vote"] = target_id
+        doubled = bool(player.get("role") == "سخنگوی بره" and player.get("double_vote_pending"))
         _save(state)
-        return "TEXT:✅ رأی تو ثبت شد."
+        return "TEXT:✅ رأی تو ثبت شد." + (" (با امتیاز دوبرابر)" if doubled else "")
     if room.get("phase") == "judge":
         if str(player["chat"]) != str(room.get("judge_pending", "")):
             return "TEXT:این مرحله برای تو نیست."
@@ -959,8 +964,9 @@ def _route(message):
         if "double_vote" in player.get("used", []):
             return "TEXT:رأی دوبرابر قبلاً استفاده شده است."
         player.setdefault("used", []).append("double_vote")
+        player["double_vote_pending"] = True
         _save(state)
-        return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت."
+        return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت؛ این اثر فقط برای یک رأی است."
     if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):
         if room.get("status") != "playing":
             return "TEXT:بازی هنوز شروع نشده است."

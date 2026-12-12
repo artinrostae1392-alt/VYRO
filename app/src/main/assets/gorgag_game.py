@@ -658,6 +658,8 @@ def _night_action_required(player):
         return "research" not in used
     if role == "پیشگوی وارونه":
         return True
+    if role == "خواب‌بان بره":
+        return "sleep" not in used
     return False
 
 def _night_actions_complete(room):
@@ -1392,6 +1394,8 @@ def _route(message):
             return "TEXT:این توانایی فقط برای خواب‌بان بره است."
         if "sleep" in player.get("used", []):
             return "TEXT:توانایی خواب‌بان قبلاً استفاده شده است."
+        if player.get("action"):
+            return "TEXT:انتخاب شبانه تو قبلاً ثبت شده است."
         player.setdefault("used", []).append("sleep")
         room["night_silenced"] = True
         for active_player in _alive(room):

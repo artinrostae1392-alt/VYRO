@@ -574,6 +574,10 @@ def _apply_action(state, room, player, target):
         player["vote"] = target_id
         doubled = bool(player.get("role") == "سخنگوی بره" and player.get("double_vote_pending"))
         _save(state)
+        if all(bool(voter.get("vote")) for voter in _alive(room)):
+            _day_resolve(room)
+            _save(state)
+            return "TEXT:✅ رأی تو ثبت شد؛ همه رأی داده‌اند و نتیجه اعلام شد."
         return "TEXT:✅ رأی تو ثبت شد." + (" (با امتیاز دوبرابر)" if doubled else "")
     if room.get("phase") == "judge":
         if str(player["chat"]) != str(room.get("judge_pending", "")):

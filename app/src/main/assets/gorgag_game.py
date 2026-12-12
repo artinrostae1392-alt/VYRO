@@ -392,6 +392,8 @@ def _role_keyboard(room, player):
             prefix = "هدف:"
             prompt = "🐺 هم‌تیمی‌های تو در انتخاب شبانه شرکت می‌کنند. هدف گروه را انتخاب کن؛ نتیجه بر اساس رأی گروه تعیین می‌شود."
         elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
+            if role == "نجاتگر بره" and "rescue" in player.get("used", []):
+                return _keyboard("✨ توانایی یک‌باره نجاتگر را قبلاً استفاده کرده‌ای.", navigation)
             options = list(alive)
             prefix = "حفاظت:"
             prompt = {
@@ -609,13 +611,16 @@ def _finish(room, winner):
 
 def _night_action_required(player):
     role = player.get("role")
-    if role in WOLF_ROLES or role in {"دکتر بره", "نگهبان بره", "نجاتگر بره",
+    used = player.get("used", [])
+    if role in WOLF_ROLES or role in {"دکتر بره", "نگهبان بره",
             "کارآگاه بره", "پیشگو بره", "جاسوس بره", "ردیاب بره"}:
         return True
+    if role == "نجاتگر بره":
+        return "rescue" not in used
     if role == "پیشگوی تازه‌کار":
-        return "apprentice_check" not in player.get("used", [])
+        return "apprentice_check" not in used
     if role == "پژوهشگر بره":
-        return "research" not in player.get("used", [])
+        return "research" not in used
     return False
 
 def _night_actions_complete(room):
@@ -732,6 +737,14 @@ def _day_resolve(room):
 def _apply_action(state, room, player, target):
     role = player.get("role")
     target_id = str(target["chat"])
+    is_pending_hunter = (
+        role == "شکارچی بره" and
+        str(room.get("hunter_pending", "")) == str(player.get("chat", ""))
+    )
+    if not player.get("alive") and not is_pending_hunter:
+        return "TEXT:بازیکن حذف‌شده دیگر نمی‌تواند اقدامی انجام دهد."
+    if room.get("status") != "playing":
+        return "TEXT:این بازی در حال اجرا نیست."
     if role == "شکارچی بره" and str(room.get("hunter_pending", "")) == str(player["chat"]):
         if not target.get("alive") or target_id == str(player["chat"]):
             return "TEXT:این انتخاب معتبر نیست."
@@ -1357,13 +1370,33 @@ def _route(message):
         if number < 1 or number > len(room["players"]):
             return "TEXT:گزینه معتبر نیست."
         target = room["players"][number - 1]
-        if not target.get("alive") and action_type != "شکار:":
+        if not target.get("alive"):
             return "TEXT:این بازیکن دیگر در بازی نیست."
-        if action_type == "رأی:" and room.get("phase") != "vote":
-            return "TEXT:الان زمان رأی‌گیری نیست."
-        if action_type == "قاضی:" and room.get("phase") != "judge":
-            return "TEXT:مرحله قاضی تمام شده است."
-        if action_type == "شکار:" and room.get("hunter_pending") != chat_id:
+        if not player.get("alive") and not (
+            player.get("role") == "شکارچی بره" and
+            str(room.get("hunter_pending", "")) == str(chat_id)
+        ):
+            return "TEXT:بازیکن حذف‌شده نمی‌تواند انتخابی ثبت کند."
+        expected = ""
+        phase = room.get("phase")
+        role = player.get("role", "")
+        if phase == "vote":
+            expected = "رأی:"
+        elif phase == "judge":
+            expected = "قاضی:"
+        elif phase == "hunter" and role == "شکارچی بره":
+            expected = "شکار:"
+        elif phase == "night":
+            if role in WOLF_ROLES:
+                expected = "هدف:"
+            elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
+                expected = "حفاظت:"
+            elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره",
+                          "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
+                expected = "بررسی:"
+        if not expected or action_type != expected:
+            return "TEXT:این دکمه برای نقش یا مرحله فعلی تو معتبر نیست."
+        if action_type == "شکار:" and str(room.get("hunter_pending", "")) != str(chat_id):
             return "TEXT:توانایی شکار برای تو فعال نیست."
         return _apply_action(state, room, player, target)
     return "SILENT:"

@@ -77,6 +77,85 @@ class GorgagEngineTests(unittest.TestCase):
         self.assertEqual(room["phase"], "night")
         self.assertNotIn("pacifist_active", room)
 
+    def test_fool_and_doppelganger_are_night_roles_until_used(self):
+        self.assertTrue(game._night_action_required({"role": "احمق بره", "used": []}))
+        twin = {"role": "همزاد بره", "used": [], "model_chat": ""}
+        self.assertTrue(game._night_action_required(twin))
+        twin["model_chat"] = "chosen-player"
+        self.assertFalse(game._night_action_required(twin))
+
+    def test_doppelganger_inherits_model_role_when_model_is_eliminated(self):
+        model = {"chat": "model", "role": "کارآگاه بره", "alive": True}
+        twin = {"chat": "twin", "role": "همزاد بره", "alive": True, "model_chat": "model"}
+        original_send = game._send
+        try:
+            game._send = lambda *_args, **_kwargs: None
+            game._eliminate({"players": [model, twin]}, model)
+        finally:
+            game._send = original_send
+        self.assertFalse(model["alive"])
+        self.assertEqual(twin["role"], "کارآگاه بره")
+        self.assertTrue(twin["alive"])
+
+    def test_traitor_joins_wolves_after_last_wolf_is_eliminated(self):
+        wolf = {"chat": "wolf", "role": "گورگ", "alive": True}
+        traitor = {"chat": "traitor", "role": "خائن بره", "alive": True}
+        original_send = game._send
+        try:
+            game._send = lambda *_args, **_kwargs: None
+            game._eliminate({"players": [wolf, traitor]}, wolf)
+        finally:
+            game._send = original_send
+        self.assertEqual(traitor["role"], "گورگ")
+
+    def test_elder_survives_first_unprotected_night_attack(self):
+        players = [
+            {"chat": "wolf", "role": "گورگ", "alive": True, "action": "elder"},
+            {"chat": "elder", "role": "دانای پیر", "alive": True, "action": "", "used": []},
+            {"chat": "v1", "role": "بره ساده", "alive": True, "action": ""},
+            {"chat": "v2", "role": "بره ساده", "alive": True, "action": ""},
+            {"chat": "v3", "role": "بره ساده", "alive": True, "action": ""},
+        ]
+        room = {
+            "status": "playing", "phase": "night", "round": 1, "group": "group",
+            "players": players, "settings": {},
+        }
+        original_send = game._send
+        original_begin_day = game._begin_day
+        try:
+            game._send = lambda *_args, **_kwargs: None
+            game._begin_day = lambda current: current.update({"phase": "day"})
+            game._night_resolve(room, {"rooms": {}})
+        finally:
+            game._send = original_send
+            game._begin_day = original_begin_day
+        self.assertTrue(players[1]["alive"])
+        self.assertIn("elder_save", players[1]["used"])
+
+    def test_cursed_player_joins_wolves_when_targeted_at_night(self):
+        players = [
+            {"chat": "wolf", "role": "گورگ", "alive": True, "action": "cursed"},
+            {"chat": "cursed", "role": "نفرین‌شده بره", "alive": True, "action": ""},
+            {"chat": "v1", "role": "بره ساده", "alive": True, "action": ""},
+            {"chat": "v2", "role": "بره ساده", "alive": True, "action": ""},
+            {"chat": "v3", "role": "بره ساده", "alive": True, "action": ""},
+        ]
+        room = {
+            "status": "playing", "phase": "night", "round": 1, "group": "group",
+            "players": players, "settings": {},
+        }
+        original_send = game._send
+        original_begin_day = game._begin_day
+        try:
+            game._send = lambda *_args, **_kwargs: None
+            game._begin_day = lambda current: current.update({"phase": "day"})
+            game._night_resolve(room, {"rooms": {}})
+        finally:
+            game._send = original_send
+            game._begin_day = original_begin_day
+        self.assertTrue(players[1]["alive"])
+        self.assertEqual(players[1]["role"], "گورگ")
+
     def test_sleepkeeper_cancels_night_resolution(self):
         players = [
             {"chat": "wolf", "role": "گورگ", "alive": True, "action": "v1"},

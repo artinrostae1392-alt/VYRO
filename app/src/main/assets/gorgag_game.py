@@ -239,9 +239,9 @@ def _create(group_id):
         except Exception:
             pass
     invite = _bot_invite_link(code)
-    message = ("🐺 اتاق گورگگ ساخته شد!\n"
-        "👥 بازیکنان: 0/15\n"
-        "⏳ مهلت ورود: ۹۰ ثانیه\n"
+    message = ("🐺 اتاق گورگگ ساخته شد!\\n"
+        "👥 بازیکنان: 0/" + str(state["rooms"][code]["settings"]["max_players"]) + "\\n"
+        "⏳ مهلت ورود: " + str(state["rooms"][code]["settings"]["join_seconds"]) + " ثانیه\\n"
         "برای شروع زودتر، سازنده اتاق /startgame را بفرستد.")
     if invite:
         message += "\n\n🔗 لینک ورود به ربات:\n" + invite + "\nاگر کد اتاق خودکار وارد نشد، در پیوی ربات این کد را بفرست: " + code
@@ -264,7 +264,8 @@ def _join(code, private_id):
         if existing_room.get("code") == code:
             return "قبلاً وارد این اتاق شده‌ای."
         return "تو هم‌اکنون عضو اتاق " + str(existing_room.get("code")) + " هستی؛ ابتدا از آن خارج شو."
-    if len(players) >= MAX_PLAYERS:
+    capacity = int(room.get("settings", {}).get("max_players", MAX_PLAYERS))
+    if len(players) >= capacity:
         return "ظرفیت اتاق تکمیل است."
     display_name = _get_user_display_name(private_id)
     if not display_name:
@@ -820,8 +821,12 @@ def _route(message):
         settings = room.setdefault("settings", {})
         if message == "🎲 حالت عادی": settings["mode"] = "normal"
         elif message == "🌪 حالت آشوب": settings["mode"] = "chaos"
-        elif message == "⏳ ثبت‌نام ۹۰ ثانیه": settings["join_seconds"] = 90
-        elif message == "⏳ ثبت‌نام ۱۲۰ ثانیه": settings["join_seconds"] = 120
+        elif message == "⏳ ثبت‌نام ۹۰ ثانیه":
+            settings["join_seconds"] = 90
+            room["join_until"] = time.time() + 90
+        elif message == "⏳ ثبت‌نام ۱۲۰ ثانیه":
+            settings["join_seconds"] = 120
+            room["join_until"] = time.time() + 120
         elif message == "⏱ مرحله ۶۰ ثانیه": settings["phase_seconds"] = 60
         elif message == "⏱ مرحله ۹۰ ثانیه": settings["phase_seconds"] = 90
         elif message == "👥 ظرفیت ۱۰":
@@ -852,7 +857,12 @@ def _route(message):
     if message.lower() in ("/leave", "/flee", "flee", "خروج از اتاق", "🚪 خروج از اتاق"):
         if not room:
             return "TEXT:اتاق فعالی برای خروج پیدا نشد."
-        return "TEXT:" + _leave_room(state, room, chat_id)
+        participant = next((p for p in room.get("players", [])
+                            if str(p.get("chat")) == chat_id or
+                            (sender_id and str(p.get("sender_id", "")) == sender_id)), None)
+        if not participant:
+            return "TEXT:تو عضو این اتاق نیستی."
+        return "TEXT:" + _leave_room(state, room, participant["chat"])
     if message.lower() in ("/players", "بازیکنان", "👥 بازیکنان"):
         if not room:
             return "TEXT:در بازی فعالی عضو نیستی."

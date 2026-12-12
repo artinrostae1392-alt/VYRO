@@ -267,7 +267,7 @@ def _create(group_id):
     message = ("🐺 اتاق گورگگ ساخته شد!\n"
         "👥 بازیکنان: 0/" + str(state["rooms"][code]["settings"]["max_players"]) + "\n"
         "⏳ مهلت ورود: " + str(state["rooms"][code]["settings"]["join_seconds"]) + " ثانیه\n"
-        "برای شروع زودتر، سازنده اتاق /startgame را بفرستد.")
+        "سازنده اتاق می‌تواند با دکمه «▶️ آغاز بازی» بازی را زودتر شروع کند.")
     if invite:
         message += "\n\n🔗 لینک ورود به ربات:\n" + invite + "\nاگر کد اتاق خودکار وارد نشد، در پیوی ربات این کد را بفرست: " + code
     else:
@@ -303,7 +303,7 @@ def _join(code, private_id):
         "used": [], "last_guard": "", "double_vote_pending": False
     })
     _save(state)
-    _send(room["group"], "✅ یک بازیکن وارد اتاق شد: " + str(len(players)) + "/" +
+    _send(room["group"], "✅ " + display_name + " به اتاق پیوست.\n👥 بازیکنان: " + str(len(players)) + "/" +
           str(room.get("settings", {}).get("max_players", MAX_PLAYERS)))
     capacity = int(room.get("settings", {}).get("max_players", MAX_PLAYERS))
     if len(players) >= capacity:
@@ -1066,7 +1066,9 @@ def _route(message):
         joined = _join(code_match.group(0), chat_id)
         state = _load()
         joined_room = _room_by_player(state, chat_id)
-        return _private_player_keyboard(joined_room, joined) if joined_room and joined.startswith("✅") else "TEXT:" + joined
+        if joined_room and (joined.startswith("✅") or joined.startswith("قبلاً وارد")):
+            return _private_player_keyboard(joined_room, joined)
+        return "TEXT:" + joined
     state = _load()
     room = _room_by_player(state, chat_id)
     sender_id = str(_env("SENDER_ID", ""))

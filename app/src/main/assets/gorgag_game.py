@@ -184,6 +184,11 @@ def _player_index(room, player):
 def _player_label(room, player):
     return str(_player_index(room, player)) + ". " + player.get("name", "بازیکن")
 
+def _elimination_role_text(room, player):
+    if room.get("settings", {}).get("reveal_roles", True):
+        return " — نقش: " + str(player.get("role", "نامشخص"))
+    return ""
+
 def _get_user_display_name(chat_id):
     try:
         profile = _api("getChat", {"chat_id": str(chat_id)})
@@ -236,7 +241,8 @@ def _create(group_id):
         "creator_id": creator_id, "creator_name": creator_name,
         "players": [], "status": "open", "join_until": time.time() + JOIN_SECONDS,
         "settings": {"mode": "normal", "join_seconds": JOIN_SECONDS,
-                     "phase_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS},
+                     "phase_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS,
+                     "reveal_roles": True},
         "created": time.time(), "join_notice_60": False, "join_notice_30": False
     }
     _save(state)
@@ -528,7 +534,7 @@ def _night_resolve(room):
             message += "\n✨ نجاتگر با توانایی خود از حذف نجات پیدا کرد."
         else:
             _eliminate(room, target)
-            message += "\n💤 " + target.get("name", "یک بازیکن") + " — نقش: " + target.get("role", "نامشخص") + "؛ شبانه از بازی خارج شد."
+            message += "\n💤 " + target.get("name", "یک بازیکن") + _elimination_role_text(room, target) + "؛ شبانه از بازی خارج شد."
     else:
         message += "\n🐑 کسی در حمله شب حذف نشد."
     _send(room["group"], message)
@@ -568,7 +574,7 @@ def _day_resolve(room):
                 message += "\n👑 شاهزاده بره با توانایی ویژه از رأی نجات پیدا کرد."
             elif out:
                 _eliminate(room, out)
-                message += "\n⚖️ " + out.get("name", "یک بازیکن") + " — نقش: " + out.get("role", "نامشخص") + "؛ با رأی از بازی خارج شد."
+                message += "\n⚖️ " + out.get("name", "یک بازیکن") + _elimination_role_text(room, out) + "؛ با رأی از بازی خارج شد."
         else:
             judge = next((p for p in alive if p.get("role") == "قاضی بره" and "judge" not in p.get("used", [])), None)
             if judge:
@@ -601,7 +607,7 @@ def _apply_action(state, room, player, target):
         _eliminate(room, target)
         room.pop("hunter_pending", None)
         next_phase = room.pop("hunter_return_phase", "night")
-        _send(room["group"], "🎯 شکارچی " + target.get("name", "بازیکن") + " — نقش: " + target.get("role", "نامشخص") + " را از بازی خارج کرد.")
+        _send(room["group"], "🎯 شکارچی " + target.get("name", "بازیکن") + _elimination_role_text(room, target) + " را از بازی خارج کرد.")
         winner = _winner(room)
         if winner:
             _finish(room, winner)
@@ -634,7 +640,7 @@ def _apply_action(state, room, player, target):
         _eliminate(room, target)
         room.pop("judge_pending", None)
         room.pop("judge_choices", None)
-        _send(room["group"], "⚖️ قاضی رأی مساوی را شکست؛ " + target.get("name", "بازیکن") + " — نقش: " + target.get("role", "نامشخص") + " از بازی خارج شد.")
+        _send(room["group"], "⚖️ قاضی رأی مساوی را شکست؛ " + target.get("name", "بازیکن") + _elimination_role_text(room, target) + " از بازی خارج شد.")
         winner = _winner(room)
         if winner:
             _finish(room, winner)
@@ -814,11 +820,13 @@ def _config_keyboard(room):
         "\nحالت: " + mode +
         "\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
         "\nمدت هر مرحله: " + str(settings.get("phase_seconds", PHASE_SECONDS)) + " ثانیه" +
-        "\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)),
+        "\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)) +
+        "\nنمایش نقش بازیکن حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش"),
         [["🎲 حالت عادی", "🌪 حالت آشوب"],
          ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
          ["⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه"],
          ["👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"],
+         ["🔎 نمایش نقش حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش")],
          ["🎭 تنظیم نقش‌ها"],
          ["❌ بستن تنظیمات"]])
 
@@ -945,6 +953,15 @@ def _route(message):
             return "TEXT:فعلاً فقط سازنده اتاق می‌تواند تنظیمات را تغییر دهد."
         if room.get("status") != "open":
             return "TEXT:تنظیمات فقط پیش از شروع بازی قابل تغییر است."
+        return _config_keyboard(room)
+    if message.startswith("🔎 نمایش نقش حذف‌شده:"):
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند تنظیمات را تغییر دهد."
+        if room.get("status") != "open":
+            return "TEXT:این تنظیم فقط پیش از شروع بازی قابل تغییر است."
+        settings = room.setdefault("settings", {})
+        settings["reveal_roles"] = not settings.get("reveal_roles", True)
+        _save(state)
         return _config_keyboard(room)
     if message == "🎭 تنظیم نقش‌ها":
         if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:

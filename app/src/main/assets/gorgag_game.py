@@ -685,6 +685,21 @@ def _tick():
     if changed:
         _save(state)
 
+def _config_keyboard(room):
+    settings = room.setdefault("settings", {})
+    mode = "آشوب 🌪" if settings.get("mode") == "chaos" else "عادی 🎲"
+    return _keyboard(
+        "⚙️ تنظیمات اتاق " + room.get("code", "") +
+        "\\nحالت: " + mode +
+        "\\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
+        "\\nمدت هر مرحله: " + str(settings.get("phase_seconds", PHASE_SECONDS)) + " ثانیه" +
+        "\\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)),
+        [["🎲 حالت عادی", "🌪 حالت آشوب"],
+         ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
+         ["⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه"],
+         ["👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"],
+         ["❌ بستن تنظیمات"]])
+
 def _main_keyboard(message="🐺 منوی گورگگ"):
     return _keyboard(message, [
         ["🎮 ساخت اتاق", "📖 راهنما"],
@@ -713,24 +728,128 @@ def _route(message):
         return "TEXT:" + _join(code_match.group(0), chat_id)
     state = _load()
     room = _room_by_player(state, chat_id)
-    if message.lower() in ("/startgame", "شروع بازی", "▶️ شروع بازی"):
+    sender_id = str(_env("SENDER_ID", ""))
+    if message.lower() in ("/rolelist", "نقش‌ها", "🎭 فهرست نقش‌ها"):
+        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\\n" + "\\n".join(
+            "• " + role + ": " + ROLE_INFO[role] for role in ROLE_ORDER)
+    if message.startswith("/about "):
+        role_name = message[7:].strip()
+        if role_name in ROLE_INFO:
+            return "TEXT:🎭 " + role_name + "\\n" + ROLE_INFO[role_name]
+        return "TEXT:این نقش در فهرست فعلی گورگگ نیست."
+    if message.lower() in ("/stats", "آمار من", "📊 آمار من"):
+        record = state.get("player_stats", {}).get(sender_id) or state.get("player_stats", {}).get(chat_id, {})
+        games = int(record.get("games", 0))
+        wins = int(record.get("wins", 0))
+        losses = int(record.get("losses", 0))
+        rate = round((wins * 100.0 / games), 1) if games else 0
+        return "TEXT:📊 آمار بازی‌های تو\\nبازی‌ها: " + str(games) + "\\nبرد: " + str(wins) + "\\nباخت: " + str(losses) + "\\nدرصد برد: " + str(rate) + "%"
+    if message.lower() in ("/achievements", "دستاوردهای من"):
+        record = state.get("player_stats", {}).get(sender_id) or state.get("player_stats", {}).get(chat_id, {})
+        games = int(record.get("games", 0))
+        wins = int(record.get("wins", 0))
+        achievements = []
+        if games >= 1: achievements.append("🏅 اولین بازی")
+        if games >= 10: achievements.append("🎖 ده بازی انجام‌شده")
+        if wins >= 5: achievements.append("🏆 پنج پیروزی")
+        return "TEXT:🎖 دستاوردها\\n" + ("\\n".join(achievements) if achievements else "هنوز دستاوردی باز نشده است.")
+    if message.lower() in ("/ping", "پینگ"):
+        return "TEXT:🏓 گورگگ فعاله."
+    if message.lower() in ("/version", "نسخه"):
+        return "TEXT:🐺 گورگگ برای روبیکا — نسخه بازسازی‌شده VYRO"
+    if message.lower() in ("/startgame", "شروع بازی", "▶️ شروع بازی",
+                            "/forcestart", "شروع اجباری"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
-        sender_id = _env("SENDER_ID")
-        if not sender_id or str(room.get("creator_id", "")) != str(sender_id):
+        if not sender_id or str(room.get("creator_id", "")) != sender_id:
             return "TEXT:فقط سازنده اتاق می‌تواند بازی را زودتر شروع کند."
         if room.get("status") != "open":
             return "TEXT:این اتاق در وضعیت ثبت‌نام نیست."
         if len(room["players"]) < MIN_PLAYERS:
             return "TEXT:برای شروع حداقل ۵ بازیکن لازم است."
-        _start(state, room)
+        _start(state, room, room.get("settings", {}).get("mode", "normal"))
         _save(state)
         return "TEXT:بازی شروع شد."
+    if message.lower() in ("/startchaos", "شروع آشوب", "🌪 شروع حالت آشوب"):
+        if not room or room.get("group") != chat_id:
+            return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
+        if str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند حالت آشوب را فعال کند."
+        if room.get("status") != "open":
+            return "TEXT:ثبت‌نام این اتاق تمام شده است."
+        room.setdefault("settings", {})["mode"] = "chaos"
+        _save(state)
+        if len(room.get("players", [])) >= MIN_PLAYERS:
+            _start(state, room, "chaos")
+            _save(state)
+            return "TEXT:🌪 حالت آشوب فعال شد و بازی شروع شد."
+        return "TEXT:🌪 حالت آشوب فعال شد؛ بازی با رسیدن به حداقل ۵ نفر یا پایان زمان ثبت‌نام شروع می‌شود."
+    if message.lower().startswith("/extend") or message.lower().startswith("تمدید "):
+        if not room or room.get("group") != chat_id:
+            return "TEXT:این دستور را فقط در گروه اتاق بفرست."
+        if str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند زمان را تمدید کند."
+        if room.get("status") != "open":
+            return "TEXT:فقط زمان ثبت‌نام قابل تمدید است."
+        parts = message.replace("تمدید", "/extend", 1).split()
+        try:
+            seconds = int(parts[1]) if len(parts) > 1 else 60
+        except Exception:
+            seconds = 0
+        if seconds < 15 or seconds > 300:
+            return "TEXT:مقدار تمدید باید بین ۱۵ تا ۳۰۰ ثانیه باشد."
+        room["join_until"] = max(time.time(), float(room.get("join_until", time.time()))) + seconds
+        _save(state)
+        return "TEXT:⏳ زمان ثبت‌نام " + str(seconds) + " ثانیه تمدید شد."
+    if message.lower() in ("/config", "تنظیمات", "⚙️ تنظیمات اتاق"):
+        if not room or room.get("group") != chat_id:
+            return "TEXT:تنظیمات را داخل گروه اتاق باز کن."
+        if str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فعلاً فقط سازنده اتاق می‌تواند تنظیمات را تغییر دهد."
+        if room.get("status") != "open":
+            return "TEXT:تنظیمات فقط پیش از شروع بازی قابل تغییر است."
+        return _config_keyboard(room)
+    if message in ("🎲 حالت عادی", "🌪 حالت آشوب",
+                   "⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه",
+                   "⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه",
+                   "👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"):
+        if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
+            return "TEXT:فقط سازنده اتاق می‌تواند تنظیمات را تغییر دهد."
+        if room.get("status") != "open":
+            return "TEXT:بازی شروع شده و تنظیمات قفل شده‌اند."
+        settings = room.setdefault("settings", {})
+        if message == "🎲 حالت عادی": settings["mode"] = "normal"
+        elif message == "🌪 حالت آشوب": settings["mode"] = "chaos"
+        elif message == "⏳ ثبت‌نام ۹۰ ثانیه": settings["join_seconds"] = 90
+        elif message == "⏳ ثبت‌نام ۱۲۰ ثانیه": settings["join_seconds"] = 120
+        elif message == "⏱ مرحله ۶۰ ثانیه": settings["phase_seconds"] = 60
+        elif message == "⏱ مرحله ۹۰ ثانیه": settings["phase_seconds"] = 90
+        elif message == "👥 ظرفیت ۱۰":
+            if len(room.get("players", [])) > 10:
+                return "TEXT:تعداد بازیکنان از ۱۰ نفر بیشتر است؛ ظرفیت کم نمی‌شود."
+            settings["max_players"] = 10
+        elif message == "👥 ظرفیت ۱۵": settings["max_players"] = 15
+        _save(state)
+        return _config_keyboard(room)
+    if message in ("❌ بستن تنظیمات",):
+        return _main_keyboard("منوی اصلی گورگگ")
+    if message.lower() in ("/nextgame", "بازی بعدی", "🔔 بازی بعدی"):
+        if not room or room.get("group") != chat_id:
+            return "TEXT:برای فعال‌کردن اعلان بازی بعدی، این دستور را در گروهی بفرست که عضو بازی آن هستی."
+        participant = next((p for p in room.get("players", [])
+                            if str(p.get("sender_id", "")) == sender_id), None)
+        if not participant:
+            return "TEXT:برای دریافت اعلان بازی بعدی باید در اتاق فعلی عضو باشی."
+        subscribers = state.setdefault("nextgame", {}).setdefault(str(room["group"]), [])
+        if participant["chat"] not in subscribers:
+            subscribers.append(participant["chat"])
+        _save(state)
+        return "TEXT:🔔 اعلان شروع ثبت‌نام دور بعدی برایت فعال شد."
     if message.lower() in ("/cancelroom", "لغو اتاق", "⛔ لغو اتاق"):
         if not room:
             return "TEXT:اتاق فعالی پیدا نشد."
         return "TEXT:" + _cancel_room(state, room, _env("SENDER_ID"), chat_id)
-    if message.lower() in ("/leave", "خروج از اتاق", "🚪 خروج از اتاق"):
+    if message.lower() in ("/leave", "/flee", "flee", "خروج از اتاق", "🚪 خروج از اتاق"):
         if not room:
             return "TEXT:اتاق فعالی برای خروج پیدا نشد."
         return "TEXT:" + _leave_room(state, room, chat_id)
@@ -742,7 +861,7 @@ def _route(message):
             lines.append(_player_label(room, p) + (" 🟢" if p.get("alive") else " ⚫"))
         return "TEXT:" + "\n".join(lines)
     if message.lower() in ("/rolelist", "نقش‌ها", "🎭 فهرست نقش‌ها"):
-        return "TEXT:نقش‌های گورگگ (۱۵ نقش):\n" + "\n".join(
+        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\\n" + "\\n".join(
             "• " + role + ": " + ROLE_INFO[role] for role in ROLE_ORDER)
     if not room:
         if message.lower().startswith("/join"):

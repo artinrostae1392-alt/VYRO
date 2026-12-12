@@ -589,7 +589,9 @@ def _apply_action(state, room, player, target):
         player["used"].append("rescue")
         player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."
-    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره"):
+    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار"):
+        if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
+            return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
         is_wolf = target.get("role") in WOLF_ROLES
         if role == "کارآگاه بره":
             info = "عضو تیم گورگ است." if is_wolf else "عضو تیم بره‌هاست."

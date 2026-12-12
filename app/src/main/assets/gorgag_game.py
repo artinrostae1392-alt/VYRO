@@ -476,13 +476,15 @@ def _start(state, room, mode=None):
         "status": "playing", "phase": "night",
         "phase_until": time.time() + int(settings.get("night_seconds", settings.get("phase_seconds", PHASE_SECONDS))),
         "round": 1, "night_target": "", "night_saved": "", "night_guarded": "",
-        "night_saved_targets": [], "night_guarded_targets": []
+        "night_saved_targets": [], "night_guarded_targets": [],
+        "night_silenced": False, "pacifist_active": False
     })
     wolves = []
     for player, role in zip(players, roles):
         player.update({
             "role": role, "alive": True, "action": "", "vote": "",
-            "used": [], "last_guard": "", "double_vote_pending": False
+            "used": [], "last_guard": "", "double_vote_pending": False,
+            "model_chat": ""
         })
         if role in WOLF_ROLES:
             wolves.append(player)

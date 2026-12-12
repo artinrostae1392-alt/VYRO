@@ -618,6 +618,8 @@ def _apply_action(state, room, player, target):
     elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
         if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
             return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
+        if role == "پژوهشگر بره" and "research" in player.get("used", []):
+            return "TEXT:بررسی یک‌باره پژوهشگر قبلاً استفاده شده است."
         is_wolf = target.get("role") in WOLF_ROLES
         if role == "ردیاب بره":
             active_roles = WOLF_ROLES | {"دکتر بره", "نگهبان بره", "نجاتگر بره", "کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "پژوهشگر بره", "ردیاب بره"}

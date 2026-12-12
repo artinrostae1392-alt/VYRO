@@ -871,14 +871,14 @@ def _apply_action(state, room, player, target):
         player["used"].append("rescue")
         player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."
-    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
+    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
         if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
             return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
         if role == "پژوهشگر بره" and "research" in player.get("used", []):
             return "TEXT:بررسی یک‌باره پژوهشگر قبلاً استفاده شده است."
         is_wolf = target.get("role") in WOLF_ROLES or target.get("role") in WOLF_APPEAR_ROLES
         if role == "ردیاب بره":
-            active_roles = WOLF_ROLES | {"دکتر بره", "نگهبان بره", "نجاتگر بره", "کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "پژوهشگر بره", "ردیاب بره"}
+            active_roles = WOLF_ROLES | {"دکتر بره", "نگهبان بره", "نجاتگر بره", "کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "پژوهشگر بره", "ردیاب بره", "پیشگوی وارونه", "خواب‌بان بره"}
             info = "بله؛ نقش او توانایی شبانه دارد." if target.get("role") in active_roles else "خیر؛ نقش او توانایی شبانه ندارد."
         elif role == "پژوهشگر بره":
             info = "نقش دقیق او: " + target.get("role", "نامشخص")

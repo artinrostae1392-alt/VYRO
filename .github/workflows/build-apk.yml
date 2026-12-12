@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Validate Python bot scripts
-        run: python -m py_compile app/src/main/assets/gorgag_game.py app/src/main/python/downloader.py
+        run: python -m py_compile app/src/main/assets/gorgag_game.py app/src/main/assets/voice_maker.py app/src/main/python/downloader.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

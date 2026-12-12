@@ -284,7 +284,6 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
     LaunchedEffect(Unit) {
         bots = withContext(Dispatchers.IO) { loadBotsWithMigration(context) }
         if (startBotSelection.isBlank()) startBotSelection = bots.firstOrNull()?.id.orEmpty()
-        while (true) { delay(3000); serviceRevision++ }
     }
     LaunchedEffect(bots) {
         while (true) {
@@ -311,6 +310,9 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
 
     fun persist(updated: List<SavedBot>) {
         bots = updated
+        if (startBotSelection.isBlank() || updated.none { it.id == startBotSelection }) {
+            startBotSelection = updated.firstOrNull()?.id.orEmpty()
+        }
         scope.launch { withContext(Dispatchers.IO) { BotVault.save(context, updated) } }
     }
 
@@ -410,6 +412,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                 }
                 withContext(Dispatchers.IO) { BotWorkspace.deleteBotWorkspace(context, bot.id) }
                 bots = updated
+                if (startBotSelection == bot.id) startBotSelection = updated.firstOrNull()?.id.orEmpty()
                 status = if (en) "Bot removed." else "ربات و فایل‌های اختصاصی آن حذف شدند."
             } finally {
                 busyBotIds = busyBotIds - bot.id
@@ -432,7 +435,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Text(if (en) "BOT CONTROL CENTER" else "مرکز کنترل ربات‌ها", color = muted, fontSize = 11.sp)
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = card) {
-                    Text("2.5.0", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    Text("2.5.1", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -524,7 +527,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                     Button(
                         onClick = { if (chosen != null) toggleBot(chosen, chosenSlot) },
                         enabled = chosen != null && chosen.id !in busyBotIds,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
                         shape = RoundedCornerShape(15.dp),
                         colors = ButtonDefaults.buttonColors(containerColor =
                             if (chosenSlot != null) Color(0xFFD94D62) else Color(0xFF168D72))
@@ -533,7 +536,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                         Spacer(Modifier.width(8.dp))
                         Text(if (chosenSlot != null) (if (en) "STOP SELECTED BOT" else "خاموش کردن ربات انتخاب‌شده")
                             else (if (en) "START SELECTED BOT" else "روشن کردن ربات انتخاب‌شده"),
-                            fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
@@ -642,7 +645,7 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                         Button(
                             onClick = { toggleBot(bot, activeSlot) },
                             enabled = bot.id !in busyBotIds,
-                            modifier = Modifier.weight(1.35f).height(56.dp),
+                            modifier = Modifier.weight(1.35f).height(64.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isActive) Color(0xFFD94D62) else Color(0xFF168D72),
@@ -661,13 +664,13 @@ private fun HomeScreen(padding: PaddingValues, en: Boolean, fg: Color, muted: Co
                             Text(
                                 if (isActive) (if (en) "STOP" else "خاموش")
                                 else (if (en) "START" else "روشن"),
-                                fontSize = 13.sp, fontWeight = FontWeight.Bold
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold
                             )
                         }
                         OutlinedButton(
                             onClick = { restartBot(bot, activeSlot) },
                             enabled = activeSlot != null && bot.id !in busyBotIds,
-                            modifier = Modifier.weight(1f).height(56.dp),
+                            modifier = Modifier.weight(1f).height(64.dp),
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(if (en) "↻ RESTART" else "↻ ریستارت",

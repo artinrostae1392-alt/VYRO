@@ -239,9 +239,9 @@ def _create(group_id):
         except Exception:
             pass
     invite = _bot_invite_link(code)
-    message = ("🐺 اتاق گورگگ ساخته شد!\\n"
-        "👥 بازیکنان: 0/" + str(state["rooms"][code]["settings"]["max_players"]) + "\\n"
-        "⏳ مهلت ورود: " + str(state["rooms"][code]["settings"]["join_seconds"]) + " ثانیه\\n"
+    message = ("🐺 اتاق گورگگ ساخته شد!\n"
+        "👥 بازیکنان: 0/" + str(state["rooms"][code]["settings"]["max_players"]) + "\n"
+        "⏳ مهلت ورود: " + str(state["rooms"][code]["settings"]["join_seconds"]) + " ثانیه\n"
         "برای شروع زودتر، سازنده اتاق /startgame را بفرستد.")
     if invite:
         message += "\n\n🔗 لینک ورود به ربات:\n" + invite + "\nاگر کد اتاق خودکار وارد نشد، در پیوی ربات این کد را بفرست: " + code
@@ -691,10 +691,10 @@ def _config_keyboard(room):
     mode = "آشوب 🌪" if settings.get("mode") == "chaos" else "عادی 🎲"
     return _keyboard(
         "⚙️ تنظیمات اتاق " + room.get("code", "") +
-        "\\nحالت: " + mode +
-        "\\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
-        "\\nمدت هر مرحله: " + str(settings.get("phase_seconds", PHASE_SECONDS)) + " ثانیه" +
-        "\\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)),
+        "\nحالت: " + mode +
+        "\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
+        "\nمدت هر مرحله: " + str(settings.get("phase_seconds", PHASE_SECONDS)) + " ثانیه" +
+        "\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)),
         [["🎲 حالت عادی", "🌪 حالت آشوب"],
          ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
          ["⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه"],
@@ -731,12 +731,12 @@ def _route(message):
     room = _room_by_player(state, chat_id)
     sender_id = str(_env("SENDER_ID", ""))
     if message.lower() in ("/rolelist", "نقش‌ها", "🎭 فهرست نقش‌ها"):
-        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\\n" + "\\n".join(
+        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\n" + "\n".join(
             "• " + role + ": " + ROLE_INFO[role] for role in ROLE_ORDER)
     if message.startswith("/about "):
         role_name = message[7:].strip()
         if role_name in ROLE_INFO:
-            return "TEXT:🎭 " + role_name + "\\n" + ROLE_INFO[role_name]
+            return "TEXT:🎭 " + role_name + "\n" + ROLE_INFO[role_name]
         return "TEXT:این نقش در فهرست فعلی گورگگ نیست."
     if message.lower() in ("/stats", "آمار من", "📊 آمار من"):
         record = state.get("player_stats", {}).get(sender_id) or state.get("player_stats", {}).get(chat_id, {})
@@ -744,7 +744,7 @@ def _route(message):
         wins = int(record.get("wins", 0))
         losses = int(record.get("losses", 0))
         rate = round((wins * 100.0 / games), 1) if games else 0
-        return "TEXT:📊 آمار بازی‌های تو\\nبازی‌ها: " + str(games) + "\\nبرد: " + str(wins) + "\\nباخت: " + str(losses) + "\\nدرصد برد: " + str(rate) + "%"
+        return "TEXT:📊 آمار بازی‌های تو\nبازی‌ها: " + str(games) + "\nبرد: " + str(wins) + "\nباخت: " + str(losses) + "\nدرصد برد: " + str(rate) + "%"
     if message.lower() in ("/achievements", "دستاوردهای من"):
         record = state.get("player_stats", {}).get(sender_id) or state.get("player_stats", {}).get(chat_id, {})
         games = int(record.get("games", 0))
@@ -753,7 +753,7 @@ def _route(message):
         if games >= 1: achievements.append("🏅 اولین بازی")
         if games >= 10: achievements.append("🎖 ده بازی انجام‌شده")
         if wins >= 5: achievements.append("🏆 پنج پیروزی")
-        return "TEXT:🎖 دستاوردها\\n" + ("\\n".join(achievements) if achievements else "هنوز دستاوردی باز نشده است.")
+        return "TEXT:🎖 دستاوردها\n" + ("\n".join(achievements) if achievements else "هنوز دستاوردی باز نشده است.")
     if message.lower() in ("/ping", "پینگ"):
         return "TEXT:🏓 گورگگ فعاله."
     if message.lower() in ("/version", "نسخه"):
@@ -871,7 +871,7 @@ def _route(message):
             lines.append(_player_label(room, p) + (" 🟢" if p.get("alive") else " ⚫"))
         return "TEXT:" + "\n".join(lines)
     if message.lower() in ("/rolelist", "نقش‌ها", "🎭 فهرست نقش‌ها"):
-        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\\n" + "\\n".join(
+        return "TEXT:نقش‌های فعلی گورگگ (" + str(len(ROLE_ORDER)) + " نقش):\n" + "\n".join(
             "• " + role + ": " + ROLE_INFO[role] for role in ROLE_ORDER)
     if not room:
         if message.lower().startswith("/join"):
@@ -883,7 +883,7 @@ def _route(message):
             phase_text = "ثبت‌نام"
         else:
             phase_text = str(room.get("phase", "نامشخص"))
-        return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/15\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
+        return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
     if not player:
         return "SILENT:"
     if message.lower() in ("/action", "انتخاب", "🎯 انتخاب", "🗳 رأی", "🎯 انتخاب هدف/رأی"):

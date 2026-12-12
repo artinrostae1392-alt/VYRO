@@ -427,6 +427,19 @@ def _begin_day(room, now=None):
     _send(room["group"], "☀️ روز آغاز شد؛ رأی‌گیری شروع شد.")
     _push_phase_keyboards(room)
 
+def _open_hunter_choice(room, next_phase):
+    hunter = next((p for p in room.get("players", [])
+                   if str(p.get("chat")) == str(room.get("hunter_pending", ""))), None)
+    if not hunter:
+        room.pop("hunter_pending", None)
+        return False
+    room["hunter_return_phase"] = next_phase
+    room["phase"] = "hunter"
+    room["phase_until"] = time.time() + 30
+    _send(room["group"], "🎯 شکارچی فرصت آخرش را دارد؛ پس از انتخاب او بازی ادامه پیدا می‌کند.")
+    _push_player_keyboard(room, hunter)
+    return True
+
 def _winner(room):
     alive = _alive(room)
     wolves = [p for p in alive if p.get("role") in WOLF_ROLES]
@@ -518,6 +531,8 @@ def _night_resolve(room):
     else:
         message += "\n🐑 کسی در حمله شب حذف نشد."
     _send(room["group"], message)
+    if room.get("hunter_pending") and _open_hunter_choice(room, "day"):
+        return
     winner = _winner(room)
     if winner:
         _finish(room, winner)
@@ -568,6 +583,8 @@ def _day_resolve(room):
     else:
         message += "\nرأی معتبری ثبت نشد."
     _send(room["group"], message)
+    if room.get("hunter_pending") and _open_hunter_choice(room, "night"):
+        return
     winner = _winner(room)
     if winner:
         _finish(room, winner)
@@ -582,10 +599,15 @@ def _apply_action(state, room, player, target):
             return "TEXT:این انتخاب معتبر نیست."
         _eliminate(room, target)
         room.pop("hunter_pending", None)
-        _send(room["group"], "🏹 شکارچی آخرین انتخابش را انجام داد؛ یک بازیکن دیگر حذف شد.")
+        next_phase = room.pop("hunter_return_phase", "night")
+        _send(room["group"], "🎯 انتخاب آخر شکارچی ثبت شد؛ بازی ادامه پیدا می‌کند.")
         winner = _winner(room)
         if winner:
             _finish(room, winner)
+        elif next_phase == "day":
+            _begin_day(room)
+        else:
+            _begin_night(room)
         _save(state)
         return "TEXT:🎯 انتخاب شکارچی ثبت شد."
     if room.get("phase") == "day":
@@ -754,6 +776,17 @@ def _tick():
                 room.pop("judge_choices", None)
                 _send(room["group"], "⌛ زمان قاضی تمام شد؛ رأی مساوی بدون حذف پایان یافت.")
                 _begin_night(room, now=now)
+            elif room.get("phase") == "hunter":
+                room.pop("hunter_pending", None)
+                next_phase = room.pop("hunter_return_phase", "night")
+                _send(room["group"], "⌛ زمان انتخاب شکارچی تمام شد؛ بازی ادامه پیدا می‌کند.")
+                winner = _winner(room)
+                if winner:
+                    _finish(room, winner)
+                elif next_phase == "day":
+                    _begin_day(room, now=now)
+                else:
+                    _begin_night(room, now=now)
             changed = True
         if room.get("status") == "playing":
             for player in room.get("players", []):

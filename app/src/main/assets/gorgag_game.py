@@ -597,11 +597,11 @@ def _winner(room):
     return ""
 
 
-def _finish(room, winner):
+def _finish(room, winner, state=None):
     if room.get("status") == "finished":
         return
     room["status"] = "finished"
-    state = _load()
+    state = state if isinstance(state, dict) else _load()
     if not room.get("stats_recorded"):
         stats = state.setdefault("player_stats", {})
         wolves_won = "گورگ" in winner
@@ -664,7 +664,7 @@ def _night_actions_complete(room):
     required = [p for p in _alive(room) if _night_action_required(p)]
     return bool(required) and all(bool(p.get("action")) for p in required)
 
-def _night_resolve(room):
+def _night_resolve(room, state=None):
     alive = _alive(room)
     # Count every valid pack vote. Passing is an abstention, not a target.
     wolves = [p for p in alive if p.get("role") in WOLF_ROLES]
@@ -709,11 +709,11 @@ def _night_resolve(room):
         return
     winner = _winner(room)
     if winner:
-        _finish(room, winner)
+        _finish(room, winner, state)
         return
     _begin_day(room)
 
-def _day_resolve(room):
+def _day_resolve(room, state=None):
     alive = _alive(room)
     counts = {}
     alive_ids = {str(p["chat"]) for p in alive}
@@ -815,7 +815,7 @@ def _apply_action(state, room, player, target):
         doubled = bool(player.get("role") == "سخنگوی بره" and player.get("double_vote_pending"))
         _save(state)
         if all(bool(voter.get("vote")) for voter in _alive(room)):
-            _day_resolve(room)
+            _day_resolve(room, state)
             _save(state)
             return "TEXT:✅ رأی تو ثبت شد؛ همه رأی داده‌اند و نتیجه اعلام شد."
         return "TEXT:✅ رأی تو ثبت شد." + (" (با امتیاز دوبرابر)" if doubled else "")
@@ -911,7 +911,7 @@ def _apply_action(state, room, player, target):
         return "TEXT:نقش تو در این مرحله انتخابی ندارد."
     _save(state)
     if room.get("phase") == "night" and _night_actions_complete(room):
-        _night_resolve(room)
+        _night_resolve(room, state)
         _save(state)
         return "TEXT:✅ " + result + " همه نقش‌های شب تصمیم گرفته‌اند؛ صبح شد."
     return "TEXT:✅ " + result

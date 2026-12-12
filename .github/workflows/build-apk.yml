@@ -24,6 +24,8 @@ jobs:
           python-version: "3.11"
       - name: Validate Python bot scripts
         run: python -m py_compile app/src/main/assets/gorgag_game.py app/src/main/assets/voice_maker.py app/src/main/python/downloader.py
+      - name: Test Gorgag game engine
+        run: python -m unittest discover -s tests -v
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

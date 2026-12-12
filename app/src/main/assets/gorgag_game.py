@@ -1162,7 +1162,7 @@ def _route(message):
             phase_text = "ثبت‌نام"
         else:
             phase_text = _phase_label(room.get("phase"))
-        status_message = 📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
+        status_message = "📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
         if room.get("status") == "open" and str(room.get("group")) == str(chat_id):
             return _lobby_keyboard(room, status_message)
         if room.get("status") == "open" and player:

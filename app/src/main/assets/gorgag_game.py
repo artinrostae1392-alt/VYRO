@@ -361,7 +361,8 @@ def _start(state, room, mode=None):
     roles = _role_deck(len(players), mode)
     room.update({"status": "playing", "phase": "night",
                  "phase_until": time.time() + int(settings.get("phase_seconds", PHASE_SECONDS)), "round": 1,
-                 "night_target": "", "night_saved": "", "night_guarded": ""})
+                 "night_target": "", "night_saved": "", "night_guarded": "",
+                 "night_saved_targets": [], "night_guarded_targets": []})
     for player, role in zip(players, roles):
         player.update({"role": role, "alive": True, "action": "", "vote": "",
                        "used": [], "last_guard": "", "double_vote_pending": False})
@@ -408,6 +409,8 @@ def _begin_night(room, now=None, increment=True):
     room["night_target"] = ""
     room["night_saved"] = ""
     room["night_guarded"] = ""
+    room["night_saved_targets"] = []
+    room["night_guarded_targets"] = []
     for p in room.get("players", []):
         p["action"] = ""
         p["vote"] = ""
@@ -496,7 +499,10 @@ def _night_resolve(room):
             target_id = random.choice([k for k, v in counts.items() if v == highest])
     saved = room.get("night_saved", "")
     guarded = room.get("night_guarded", "")
-    protected = {x for x in (saved, guarded) if x and x != "__PASS__"}
+    saved_targets = room.get("night_saved_targets", [])
+    guarded_targets = room.get("night_guarded_targets", [])
+    protected = {str(x) for x in list(saved_targets) + list(guarded_targets) + [saved, guarded]
+                 if x and x != "__PASS__"}
     target = next((p for p in alive if str(p["chat"]) == str(target_id)), None)
     message = "🌅 صبح شد."
     if target and target_id not in protected:
@@ -627,12 +633,14 @@ def _apply_action(state, room, player, target):
         result = "انتخاب هدف گورگ ثبت شد."
     elif role == "دکتر بره":
         room["night_saved"] = target_id
+        room.setdefault("night_saved_targets", []).append(target_id)
         player["action"] = target_id
         result = "🩺 انتخاب نجات ثبت شد."
     elif role == "نگهبان بره":
         if player.get("last_guard") == target_id:
             return "TEXT:نمی‌توانی دو شب پیاپی از یک نفر محافظت کنی."
         room["night_guarded"] = target_id
+        room.setdefault("night_guarded_targets", []).append(target_id)
         player["last_guard"] = target_id
         player["action"] = target_id
         result = "🛡 محافظت ثبت شد."
@@ -640,6 +648,7 @@ def _apply_action(state, room, player, target):
         if "rescue" in player.get("used", []):
             return "TEXT:توانایی نجاتت قبلاً استفاده شده است."
         room["night_saved"] = target_id
+        room.setdefault("night_saved_targets", []).append(target_id)
         player["used"].append("rescue")
         player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."

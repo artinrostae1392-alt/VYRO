@@ -868,7 +868,11 @@ open class BotService : Service() {
                 "webp" -> "image/webp".toMediaType()
                 else -> "image/*".toMediaType()
             }
-            "Video" -> "video/mp4".toMediaType()
+            "Video" -> when (ext) {
+                "mov" -> "video/quicktime".toMediaType()
+                "m4v" -> "video/x-m4v".toMediaType()
+                else -> "video/mp4".toMediaType()
+            }
             "Music" -> when (ext) {
                 "mp3" -> "audio/mpeg".toMediaType()
                 "m4a" -> "audio/mp4".toMediaType()
@@ -879,7 +883,9 @@ open class BotService : Service() {
             }
             else -> "application/octet-stream".toMediaType()
         }
-        val data = rubikaCall("requestSendFile", JSONObject().put("type", type)).optJSONObject("data")
+        // Rubika Bot API accepts File/Image/Voice/Music/Gif here; videos are uploaded as File.
+        val requestType = if (type == "Video") "File" else type
+        val data = rubikaCall("requestSendFile", JSONObject().put("type", requestType)).optJSONObject("data")
             ?: throw IllegalStateException("پاسخ بارگذاری روبیکا ناقص است")
         val uploadUrl = data.optString("upload_url")
         if (uploadUrl.isBlank()) throw IllegalStateException("آدرس بارگذاری رسانه دریافت نشد")
@@ -905,7 +911,7 @@ open class BotService : Service() {
     }
 
     private fun rubikaSendVideo(chatId: String, file: File) {
-        val data = rubikaCall("requestSendFile", JSONObject().put("type", "Video")).optJSONObject("data")
+        val data = rubikaCall("requestSendFile", JSONObject().put("type", "File")).optJSONObject("data")
             ?: throw IllegalStateException("پاسخ بارگذاری روبیکا ناقص است")
         val uploadUrl = data.optString("upload_url")
         if (uploadUrl.isBlank()) throw IllegalStateException("آدرس بارگذاری ویدئو دریافت نشد")
@@ -927,7 +933,7 @@ open class BotService : Service() {
         }
         if (fileId.isBlank()) throw IllegalStateException("شناسه فایل از روبیکا دریافت نشد")
         rubikaCall("sendFile", JSONObject().put("chat_id", chatId).put("file_id", fileId)
-            .put("type", "Video").put("text", "ویدئوی اینستاگرام • حداکثر کیفیت 720p"))
+            .put("text", "ویدئوی اینستاگرام • حداکثر کیفیت 720p"))
         log("دانلود موفق", "ویدئوی 720p روبیکا chat=" + chatId + ": " + file.name)
     }
 

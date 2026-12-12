@@ -306,6 +306,12 @@ def _role_deck(count, mode="normal"):
         special_count = min(max(2, count // 2), max(0, count - wolf_count - 1))
         roles = wolves + random.sample(village_pool, min(special_count, len(village_pool)))
         roles += ["بره ساده"] * (count - len(roles))
+    ally_indexes = [i for i, role in enumerate(roles) if role == "هم‌پیمان بره"]
+    if len(ally_indexes) == 1:
+        roles[ally_indexes[0]] = "بره ساده"
+    elif len(ally_indexes) > 2:
+        for i in ally_indexes[2:]:
+            roles[i] = "بره ساده"
     random.shuffle(roles)
     return roles
 
@@ -368,20 +374,27 @@ def _start(state, room, mode=None):
             _send(room["group"], "⛔ بازی لغو شد؛ همه بازیکنان باید قبلاً پیوی ربات را باز کرده باشند.")
             return False
     allies = [p for p in players if p.get("role") == "هم‌پیمان بره"]
-    if len(allies) >= 2:
+    if len(allies) == 2:
         for p in allies:
-            other = next((x for x in allies if x is not p), None)
-            if other:
-                try:
-                    _send(p["chat"], "🤝 هم‌پیمان تو: " + other.get("name", "بازیکن"))
-                except Exception:
-                    pass
+            other = next(x for x in allies if x is not p)
+            p["ally_chat"] = str(other.get("chat", ""))
+            try:
+                _send(p["chat"], "🤝 هم‌پیمان تو: " + other.get("name", "بازیکن"))
+            except Exception:
+                pass
     _send(room["group"], "🎮 بازی شروع شد! نقش‌ها در پیوی ارسال شدند.\n🌙 شب اول آغاز شد.")
     _push_phase_keyboards(room)
     return True
 
 def _eliminate(room, player):
     player["alive"] = False
+    if player.get("role") == "هم‌پیمان بره":
+        partner = next((p for p in room.get("players", []) if str(p.get("chat")) == str(player.get("ally_chat", ""))), None)
+        if partner and partner.get("alive"):
+            try:
+                _send(partner["chat"], "🤝 هم‌پیمانت از بازی خارج شد.")
+            except Exception:
+                pass
     if player.get("role") == "شکارچی بره":
         room["hunter_pending"] = str(player["chat"])
 
@@ -939,6 +952,8 @@ def _route(message):
             return "TEXT:این توانایی فقط برای سخنگوی بره است."
         if room.get("phase") != "day":
             return "TEXT:رأی دوبرابر فقط در مرحله روز فعال است."
+        if player.get("vote"):
+            return "TEXT:ابتدا رأی بده؛ پس از ثبت رأی امکان فعال‌کردن رأی دوبرابر نیست."
         if "double_vote" in player.get("used", []):
             return "TEXT:رأی دوبرابر قبلاً استفاده شده است."
         player.setdefault("used", []).append("double_vote")

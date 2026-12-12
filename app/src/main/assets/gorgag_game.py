@@ -228,9 +228,16 @@ def _create(group_id):
         "code": code, "group": str(group_id), "owner": creator_id,
         "creator_id": creator_id, "creator_name": creator_name,
         "players": [], "status": "open", "join_until": time.time() + JOIN_SECONDS,
+        "settings": {"mode": "normal", "join_seconds": JOIN_SECONDS,
+                     "phase_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS},
         "created": time.time(), "join_notice_60": False, "join_notice_30": False
     }
     _save(state)
+    for subscriber in state.get("nextgame", {}).get(str(group_id), []):
+        try:
+            _send(subscriber, "🔔 ثبت‌نام دور جدید گورگگ آغاز شد. کد ورود: " + code)
+        except Exception:
+            pass
     invite = _bot_invite_link(code)
     message = ("🐺 اتاق گورگگ ساخته شد!\n"
         "👥 بازیکنان: 0/15\n"
@@ -270,15 +277,21 @@ def _join(code, private_id):
         "used": [], "last_guard": ""
     })
     _save(state)
-    _send(room["group"], "✅ یک بازیکن وارد اتاق شد: " + str(len(players)) + "/15")
-    if len(players) >= MAX_PLAYERS:
-        _start(state, room)
+    _send(room["group"], "✅ یک بازیکن وارد اتاق شد: " + str(len(players)) + "/" +
+          str(room.get("settings", {}).get("max_players", MAX_PLAYERS)))
+    capacity = int(room.get("settings", {}).get("max_players", MAX_PLAYERS))
+    if len(players) >= capacity:
+        _start(state, room, room.get("settings", {}).get("mode", "normal"))
         _save(state)
-    return "✅ وارد اتاق شدی. تعداد بازیکنان: " + str(len(players)) + "/15"
+    return "✅ وارد اتاق شدی. تعداد بازیکنان: " + str(len(players)) + "/" + str(capacity)
 
-def _role_deck(count):
-    # The full set appears in a 15-player game; smaller games get a balanced subset.
-    if count == 5:
+def _role_deck(count, mode="normal"):
+    if mode == "chaos":
+        wolf_count = max(1, count // 5)
+        wolves = [random.choice(list(WOLF_ROLES)) for _ in range(wolf_count)]
+        village = [r for r in ROLE_ORDER if r not in WOLF_ROLES]
+        roles = wolves + [random.choice(village) for _ in range(count - wolf_count)]
+    elif count == 5:
         roles = ["گورگ", "دکتر بره", "کارآگاه بره", "بره ساده", "بره ساده"]
     elif count == 6:
         roles = ["گورگ", "دکتر بره", "کارآگاه بره", "پیشگو بره", "بره ساده", "بره ساده"]
@@ -286,8 +299,7 @@ def _role_deck(count):
         wolf_count = 1 if count <= 7 else (2 if count <= 11 else 3)
         roles = ["گورگ"] + (["گورگ‌سالار", "گرگ‌نما"][:wolf_count-1])
         village = [r for r in ROLE_ORDER if r not in WOLF_ROLES]
-        special_count = min(len(village), count - wolf_count)
-        roles += village[:special_count]
+        roles += village[:count - wolf_count]
         roles = roles[:count]
     random.shuffle(roles)
     return roles
@@ -323,13 +335,16 @@ def _role_keyboard(room, player):
     return _keyboard("☀️ برای رأی‌دادن، نام یک بازیکن را لمس کن:", 
                      [[ "رأی:" + _player_label(room, p)] for p in options])
 
-def _start(state, room):
+def _start(state, room, mode=None):
     players = room["players"]
+    settings = room.setdefault("settings", {})
     if len(players) < MIN_PLAYERS:
         return False
-    roles = _role_deck(len(players))
+    mode = mode or settings.get("mode", "normal")
+    settings["mode"] = mode
+    roles = _role_deck(len(players), mode)
     room.update({"status": "playing", "phase": "night",
-                 "phase_until": time.time() + PHASE_SECONDS, "round": 1,
+                 "phase_until": time.time() + int(settings.get("phase_seconds", PHASE_SECONDS)), "round": 1,
                  "night_target": "", "night_saved": "", "night_guarded": ""})
     for player, role in zip(players, roles):
         player.update({"role": role, "alive": True, "action": "", "vote": "",
@@ -357,7 +372,7 @@ def _begin_night(room, now=None, increment=True):
     if increment:
         room["round"] = int(room.get("round", 1)) + 1
     room["phase"] = "night"
-    room["phase_until"] = now + PHASE_SECONDS
+    room["phase_until"] = now + int(room.get("settings", {}).get("phase_seconds", PHASE_SECONDS))
     room["night_target"] = ""
     room["night_saved"] = ""
     room["night_guarded"] = ""
@@ -370,7 +385,7 @@ def _begin_night(room, now=None, increment=True):
 def _begin_day(room, now=None):
     now = time.time() if now is None else now
     room["phase"] = "day"
-    room["phase_until"] = now + PHASE_SECONDS
+    room["phase_until"] = now + int(room.get("settings", {}).get("phase_seconds", PHASE_SECONDS))
     for p in room.get("players", []):
         p["vote"] = ""
         p["action"] = ""
@@ -388,7 +403,27 @@ def _winner(room):
     return ""
 
 def _finish(room, winner):
+    if room.get("status") == "finished":
+        return
     room["status"] = "finished"
+    state = _load()
+    if not room.get("stats_recorded"):
+        stats = state.setdefault("player_stats", {})
+        wolves_won = "گورگ" in winner
+        for participant in room.get("players", []):
+            key = str(participant.get("sender_id") or participant.get("chat") or "")
+            if not key:
+                continue
+            record = stats.setdefault(key, {"games": 0, "wins": 0, "losses": 0})
+            record["games"] = int(record.get("games", 0)) + 1
+            is_wolf = participant.get("role") in WOLF_ROLES
+            if (is_wolf and wolves_won) or (not is_wolf and not wolves_won):
+                record["wins"] = int(record.get("wins", 0)) + 1
+            else:
+                record["losses"] = int(record.get("losses", 0)) + 1
+        room["stats_recorded"] = True
+        state.setdefault("rooms", {})[room.get("code", "")] = room
+        _save(state)
     summary = ["🏁 بازی تمام شد! برنده: " + winner, "", "نقش بازیکنان:"]
     for p in room["players"]:
         summary.append(p.get("name", "بازیکن") + " — " + p.get("role", "نامشخص") +

@@ -45,9 +45,11 @@ open class BotService : Service() {
         .writeTimeout(3, TimeUnit.MINUTES)
         .build()
     private val botApiClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(55, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
     private var lastRubikaApiSuccessAt = 0L
     private var token = ""
@@ -856,11 +858,25 @@ open class BotService : Service() {
         val type = when (ext) {
             "jpg", "jpeg", "png", "webp" -> "Image"
             "mp4", "m4v", "mov" -> "Video"
+            "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus" -> "Music"
             else -> "File"
         }
         val mime = when (type) {
-            "Image" -> "image/*".toMediaType()
-            "Video" -> "video/*".toMediaType()
+            "Image" -> when (ext) {
+                "jpg", "jpeg" -> "image/jpeg".toMediaType()
+                "png" -> "image/png".toMediaType()
+                "webp" -> "image/webp".toMediaType()
+                else -> "image/*".toMediaType()
+            }
+            "Video" -> "video/mp4".toMediaType()
+            "Music" -> when (ext) {
+                "mp3" -> "audio/mpeg".toMediaType()
+                "m4a" -> "audio/mp4".toMediaType()
+                "ogg", "opus" -> "audio/ogg".toMediaType()
+                "wav" -> "audio/wav".toMediaType()
+                "aac" -> "audio/aac".toMediaType()
+                else -> "audio/*".toMediaType()
+            }
             else -> "application/octet-stream".toMediaType()
         }
         val data = rubikaCall("requestSendFile", JSONObject().put("type", type)).optJSONObject("data")
@@ -883,8 +899,8 @@ open class BotService : Service() {
             uploadJson.optJSONObject("data")?.optString("file_id").orEmpty()
         }
         if (fileId.isBlank()) throw IllegalStateException("شناسه فایل از روبیکا دریافت نشد")
-        rubikaCall("sendFile", JSONObject().put("chat_id", chatId).put("file_id", fileId)
-            .put("type", type).put("text", caption))
+        rubikaCall("sendFile", JSONObject().put("chat_id", chatId)
+            .put("file_id", fileId).put("text", caption))
         log("رسانه روبیکا ارسال شد", "chat=$chatId • $type • " + file.name)
     }
 
@@ -1025,7 +1041,7 @@ open class BotService : Service() {
                 }
                 // Immediately poll again after handling; pause briefly only when idle.
                 tooRequestsBackoffMs = 0L
-                if (updates.length() == 0) Thread.sleep(800)
+                if (updates.length() == 0) Thread.sleep(1500)
 
                 // Scheduler runs less often; incoming messages always get priority.
                 val now = SystemClock.elapsedRealtime()
@@ -1043,10 +1059,25 @@ open class BotService : Service() {
                 }
             } catch (e: Exception) {
                 val detail = e.message ?: e.javaClass.simpleName
-                val isRateLimited = detail.contains("TOO_REQUESTS", ignoreCase = true) ||
-                    detail.contains("too many requests", ignoreCase = true) ||
-                    detail.contains("rate limit", ignoreCase = true)
-                if (isRateLimited) {
+                val normalizedError = detail.uppercase().replace("_", "").replace(" ", "")
+                val isRateLimited = normalizedError.contains("TOOREQUESTS") ||
+                    normalizedError.contains("TOOMANYREQUESTS") ||
+                    normalizedError.contains("RATELIMIT") || detail.contains("429")
+                val isInvalidToken = detail.contains("401") || detail.contains("403") ||
+                    normalizedError.contains("UNAUTHORIZED") ||
+                    normalizedError.contains("INVALIDTOKEN") ||
+                    detail.contains("توکن نامعتبر")
+                if (isInvalidToken) {
+                    val message = "توکن روبیکا معتبر نیست یا دسترسی آن رد شده است؛ توکن را بررسی کن."
+                    log("توکن روبیکا نامعتبر است", detail.take(250))
+                    setStatus(message, false)
+                    getSharedPreferences("instadl", MODE_PRIVATE).edit()
+                        .putBoolean(activeKey, false).putBoolean(runningKey, false)
+                        .putString(detailKey, message).apply()
+                    running.set(false)
+                    stopSelf()
+                    return
+                } else if (isRateLimited) {
                     // Exponential backoff: 15s, 30s, 60s, then at most 120s.
                     tooRequestsBackoffMs = if (tooRequestsBackoffMs == 0L) 15_000L
                         else (tooRequestsBackoffMs * 2).coerceAtMost(120_000L)
@@ -1162,6 +1193,7 @@ open class BotService : Service() {
         // Cancel any outstanding long-poll request before Android recreates this service.
         running.set(false)
         client.dispatcher.cancelAll()
+        botApiClient.dispatcher.cancelAll()
         connectedNow = false
         getSharedPreferences("instadl", MODE_PRIVATE).edit()
             .putBoolean(activeKey, false).putBoolean(runningKey, false)

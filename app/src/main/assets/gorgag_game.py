@@ -363,7 +363,7 @@ def _start(state, room, mode=None):
                  "night_target": "", "night_saved": "", "night_guarded": ""})
     for player, role in zip(players, roles):
         player.update({"role": role, "alive": True, "action": "", "vote": "",
-                       "used": [], "last_guard": ""})
+                       "used": [], "last_guard": "", "double_vote_pending": False})
         try:
             _send(player["chat"],
                 "🎭 نقش تو: " + role + "\n" + ROLE_INFO.get(role, "") +
@@ -510,9 +510,10 @@ def _day_resolve(room):
             weight = 2 if (p.get("role") == "شهردار بره" or
                             (p.get("role") == "سخنگوی بره" and p.get("double_vote_pending"))) else 1
             counts[target_id] = counts.get(target_id, 0) + weight
-        for voter in alive:
-            if voter.get("role") == "سخنگوی بره":
-                voter["double_vote_pending"] = False
+    # Consume the speaker's one-ballot boost only after every vote was counted.
+    for voter in alive:
+        if voter.get("role") == "سخنگوی بره":
+            voter["double_vote_pending"] = False
     message = "🗳 رأی‌گیری تمام شد."
     if counts:
         highest = max(counts.values())

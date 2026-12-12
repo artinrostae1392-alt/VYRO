@@ -505,6 +505,16 @@ def _start(state, room, mode=None):
                 _send(p["chat"], "🤝 هم‌پیمان تو: " + other.get("name", "بازیکن"))
             except Exception:
                 pass
+    seers = [p for p in players if p.get("role") == "پیشگو بره"]
+    for beholder in [p for p in players if p.get("role") == "چشم‌بان بره"]:
+        try:
+            if seers:
+                names = "، ".join(p.get("name", "بازیکن") for p in seers)
+                _send(beholder["chat"], "👁 پیشگوی بره در این بازی: " + names)
+            else:
+                _send(beholder["chat"], "👁 در ترکیب این بازی پیشگوی بره وجود ندارد.")
+        except Exception:
+            pass
     _send(
         room["group"],
         "🎮 بازی گورگگ آغاز شد!\n"
@@ -552,6 +562,14 @@ def _begin_day(room, now=None):
     for p in room.get("players", []):
         p["vote"] = ""
         p["action"] = ""
+    present_roles = {p.get("role") for p in room.get("players", [])}
+    missing_roles = [r for r in ROLE_ORDER if r not in present_roles]
+    for augur in [p for p in _alive(room) if p.get("role") == "غیب‌گوی بره"]:
+        if missing_roles:
+            try:
+                _send(augur["chat"], "🔭 نشانه‌های صبحگاهی: نقش «" + random.choice(missing_roles) + "» در ترکیب فعلی این بازی حضور ندارد.")
+            except Exception:
+                pass
     _send(room["group"], "☀️ روز " + str(room.get("round", 1)) + " آغاز شد!\nاکنون زمان گفت‌وگو و بررسی اتفاقات شب گذشته است.\n🗳 رأی‌گیری پس از پایان زمان گفت‌وگو فعال می‌شود.")
     _push_phase_keyboards(room)
 
@@ -1452,7 +1470,7 @@ def _route(message):
             elif role in ("دکتر بره", "نگهبان بره", "نجاتگر بره"):
                 expected = "حفاظت:"
             elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره",
-                          "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
+                          "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
                 expected = "بررسی:"
         if not expected or action_type != expected:
             return "TEXT:این دکمه برای نقش یا مرحله فعلی تو معتبر نیست."

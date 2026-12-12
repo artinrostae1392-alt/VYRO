@@ -879,13 +879,45 @@ def _role_settings_keyboard(room):
     rows.append(["↩️ بازگشت به تنظیمات"])
     return _keyboard("🎭 تنظیم نقش‌های اتاق\\nروی هر نقش بزن تا روشن یا خاموش شود. نقش‌های پایه گورگ و بره ساده همیشه فعال‌اند.", rows)
 
+def _lobby_keyboard(room, message="🐺 اتاق آماده است"):
+    is_creator = str(_env("SENDER_ID", "")) == str(room.get("creator_id", ""))
+    rows = [
+        ["👥 بازیکنان", "📊 وضعیت بازی"],
+        ["📖 راهنما", "🎭 فهرست نقش‌ها"],
+    ]
+    if is_creator:
+        rows.extend([
+            ["▶️ شروع بازی", "⚙️ تنظیمات اتاق"],
+            ["⏳ تمدید ۶۰ ثانیه", "⛔ لغو اتاق"],
+        ])
+    rows.append(["🏠 منوی اصلی"])
+    return _keyboard(
+        message + "\\nکد ورود: " + str(room.get("code", "")) +
+        "\\nبازیکنان: " + str(len(room.get("players", []))) + "/" +
+        str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) +
+        "\\nبرای پیوستن، لینک یا کد اتاق را در پیوی ربات باز کنید.",
+        rows
+    )
+
+def _private_player_keyboard(room, message="✅ وارد اتاق شدی"):
+    return _keyboard(
+        message + "\\nاتاق: " + str(room.get("code", "")) +
+        "\\nبازیکنان: " + str(len(room.get("players", []))) + "/" +
+        str(room.get("settings", {}).get("max_players", MAX_PLAYERS)),
+        [
+            ["👥 بازیکنان", "📊 وضعیت بازی"],
+            ["🎭 فهرست نقش‌ها", "📊 آمار من"],
+            ["🚪 خروج از اتاق", "📖 راهنما"],
+            ["🏠 منوی اصلی"]
+        ]
+    )
+
 def _main_keyboard(message="🐺 منوی گورگگ"):
     return _keyboard(message, [
         ["🎮 ساخت اتاق", "📖 راهنما"],
-        ["👥 بازیکنان", "🎭 فهرست نقش‌ها"],
-        ["🎯 انتخاب", "📊 وضعیت بازی"],
-        ["▶️ شروع بازی", "🚪 خروج از اتاق"],
-        ["⛔ لغو اتاق", "🏠 منوی اصلی"]
+        ["🎭 فهرست نقش‌ها", "📊 آمار من"],
+        ["🏆 دستاوردهای من", "📜 قوانین بازی"],
+        ["📊 وضعیت بازی", "🏓 پینگ"],
     ])
 
 def _route(message):
@@ -901,10 +933,19 @@ def _route(message):
             ["🎭 فهرست نقش‌ها", "🏠 منوی اصلی"]
         ])
     if message.lower() in ("/gorgag", "ساخت اتاق", "🎮 ساخت اتاق"):
-        return "TEXT:" + _create(chat_id)
+        result = _create(chat_id)
+        if result.startswith("🎮 ساخت اتاق فقط"):
+            return "TEXT:" + result
+        state = _load()
+        room = next((r for r in state["rooms"].values()
+                     if str(r.get("group")) == str(chat_id) and r.get("status") == "open"), None)
+        return _lobby_keyboard(room, result) if room else "TEXT:" + result
     code_match = re.search(r"GG-\d{4}", message.upper())
     if code_match:
-        return "TEXT:" + _join(code_match.group(0), chat_id)
+        joined = _join(code_match.group(0), chat_id)
+        state = _load()
+        joined_room = _room_by_player(state, chat_id)
+        return _private_player_keyboard(joined_room, joined) if joined_room and joined.startswith("✅") else "TEXT:" + joined
     state = _load()
     room = _room_by_player(state, chat_id)
     sender_id = str(_env("SENDER_ID", ""))
@@ -952,7 +993,7 @@ def _route(message):
             return "TEXT:برای شروع حداقل ۵ بازیکن لازم است."
         _start(state, room, room.get("settings", {}).get("mode", "normal"))
         _save(state)
-        return "TEXT:بازی شروع شد."
+        return "TEXT:🐺 بازی شروع شد! نقش‌ها در پیوی ارسال شده‌اند؛ برای دیدن انتخاب‌های نقش خودت دکمه «🎯 انتخاب» را بزن."
     if message.lower() in ("/startchaos", "شروع آشوب", "🌪 شروع حالت آشوب"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
@@ -1121,7 +1162,12 @@ def _route(message):
             phase_text = "ثبت‌نام"
         else:
             phase_text = _phase_label(room.get("phase"))
-        return "TEXT:📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
+        status_message = 📊 وضعیت اتاق " + room.get("code", "") + "\nمرحله: " + phase_text + "\nبازیکنان: " + str(len(room["players"])) + "/" + str(room.get("settings", {}).get("max_players", MAX_PLAYERS)) + "\n⏳ زمان باقی‌مانده: " + str(_remaining(room)) + " ثانیه"
+        if room.get("status") == "open" and str(room.get("group")) == str(chat_id):
+            return _lobby_keyboard(room, status_message)
+        if room.get("status") == "open" and player:
+            return _private_player_keyboard(room, status_message)
+        return "TEXT:" + status_message
     if not player:
         return "SILENT:"
     if message.lower() in ("/doublevote", "رأی دوبرابر", "🗳 رأی دوبرابر"):

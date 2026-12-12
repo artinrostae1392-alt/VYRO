@@ -242,6 +242,7 @@ def _create(group_id):
         "players": [], "status": "open", "join_until": time.time() + JOIN_SECONDS,
         "settings": {"mode": "normal", "join_seconds": JOIN_SECONDS,
                      "phase_seconds": PHASE_SECONDS, "day_seconds": PHASE_SECONDS,
+                     "discussion_seconds": PHASE_SECONDS, "vote_seconds": PHASE_SECONDS,
                      "night_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS,
                      "reveal_roles": True},
         "created": time.time(), "join_notice_60": False, "join_notice_30": False
@@ -332,6 +333,11 @@ def _role_keyboard(room, player):
         options = [p for p in alive if p["chat"] != player["chat"]]
         return _keyboard("🏹 یک بازیکن را با خودت از بازی خارج کن:",
                          [["شکار:" + _player_label(room, p)] for p in options])
+    if room.get("phase") == "day":
+        return "TEXT:☀️ زمان گفت‌وگو است؛ رأی‌گیری هنوز شروع نشده."
+    if room.get("phase") == "vote":
+        options = [p for p in alive if p["chat"] != player["chat"]]
+        return _keyboard("🗳 زمان رأی‌گیری است؛ یک بازیکن را انتخاب کن:", [["رأی:" + _player_label(room, p)] for p in options])
     if room.get("phase") == "night":
         role = player.get("role")
         if role in WOLF_ROLES:
@@ -430,11 +436,11 @@ def _begin_day(room, now=None):
     now = time.time() if now is None else now
     room["phase"] = "day"
     settings = room.get("settings", {})
-    room["phase_until"] = now + int(settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS)))
+    room["phase_until"] = now + int(settings.get("discussion_seconds", settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS))))
     for p in room.get("players", []):
         p["vote"] = ""
         p["action"] = ""
-    _send(room["group"], "☀️ روز آغاز شد؛ رأی‌گیری شروع شد.")
+    _send(room["group"], "☀️ روز آغاز شد؛ زمان گفت‌وگو و بررسی سرنخ‌هاست. رأی‌گیری پس از پایان این مرحله فعال می‌شود.")
     _push_phase_keyboards(room)
 
 def _open_hunter_choice(room, next_phase):
@@ -620,7 +626,7 @@ def _apply_action(state, room, player, target):
             _begin_night(room)
         _save(state)
         return "TEXT:🎯 انتخاب شکارچی ثبت شد."
-    if room.get("phase") == "day":
+    if room.get("phase") == "vote":
         if player.get("vote"):
             return "TEXT:رأی تو قبلاً ثبت شده؛ امکان رأی‌دادن دوباره وجود ندارد."
         if target_id == str(player["chat"]):
@@ -780,6 +786,14 @@ def _tick():
             if room.get("phase") == "night":
                 _night_resolve(room)
             elif room.get("phase") == "day":
+                room["phase"] = "vote"
+                settings = room.get("settings", {})
+                room["phase_until"] = now + int(settings.get("vote_seconds", settings.get("phase_seconds", PHASE_SECONDS)))
+                for voter in _alive(room):
+                    voter["vote"] = ""
+                _send(room["group"], "🗳 زمان گفت‌وگو تمام شد؛ رأی‌گیری آغاز شد.")
+                _push_phase_keyboards(room)
+            elif room.get("phase") == "vote":
                 _day_resolve(room)
             elif room.get("phase") == "judge":
                 room.pop("judge_pending", None)
@@ -822,13 +836,15 @@ def _config_keyboard(room):
         "⚙️ تنظیمات اتاق " + room.get("code", "") +
         "\nحالت: " + mode +
         "\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
-        "\nمدت روز: " + str(settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS))) + " ثانیه" +
+        "\nمدت گفت‌وگو: " + str(settings.get("discussion_seconds", settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS)))) + " ثانیه" +
+        "\nمدت رأی‌گیری: " + str(settings.get("vote_seconds", settings.get("phase_seconds", PHASE_SECONDS))) + " ثانیه" +
         "\nمدت شب: " + str(settings.get("night_seconds", settings.get("phase_seconds", PHASE_SECONDS))) + " ثانیه" +
         "\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)) +
         "\nنمایش نقش بازیکن حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش"),
         [["🎲 حالت عادی", "🌪 حالت آشوب"],
          ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
-         ["☀️ روز ۶۰ ثانیه", "☀️ روز ۹۰ ثانیه"],
+         ["💬 گفت‌وگو ۶۰ ثانیه", "💬 گفت‌وگو ۹۰ ثانیه"],
+         ["🗳 رأی‌گیری ۶۰ ثانیه", "🗳 رأی‌گیری ۹۰ ثانیه"],
          ["🌙 شب ۶۰ ثانیه", "🌙 شب ۹۰ ثانیه"],
          ["👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"],
          ["🔎 نمایش نقش حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش")],
@@ -997,7 +1013,8 @@ def _route(message):
         return _role_settings_keyboard(room)
     if message in ("🎲 حالت عادی", "🌪 حالت آشوب",
                    "⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه",
-                   "☀️ روز ۶۰ ثانیه", "☀️ روز ۹۰ ثانیه",
+                   "💬 گفت‌وگو ۶۰ ثانیه", "💬 گفت‌وگو ۹۰ ثانیه",
+                   "🗳 رأی‌گیری ۶۰ ثانیه", "🗳 رأی‌گیری ۹۰ ثانیه",
                    "🌙 شب ۶۰ ثانیه", "🌙 شب ۹۰ ثانیه",
                    "👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"):
         if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
@@ -1013,8 +1030,10 @@ def _route(message):
         elif message == "⏳ ثبت‌نام ۱۲۰ ثانیه":
             settings["join_seconds"] = 120
             room["join_until"] = time.time() + 120
-        elif message == "☀️ روز ۶۰ ثانیه": settings["day_seconds"] = 60
-        elif message == "☀️ روز ۹۰ ثانیه": settings["day_seconds"] = 90
+        elif message == "💬 گفت‌وگو ۶۰ ثانیه": settings["discussion_seconds"] = 60
+        elif message == "💬 گفت‌وگو ۹۰ ثانیه": settings["discussion_seconds"] = 90
+        elif message == "🗳 رأی‌گیری ۶۰ ثانیه": settings["vote_seconds"] = 60
+        elif message == "🗳 رأی‌گیری ۹۰ ثانیه": settings["vote_seconds"] = 90
         elif message == "🌙 شب ۶۰ ثانیه": settings["night_seconds"] = 60
         elif message == "🌙 شب ۹۰ ثانیه": settings["night_seconds"] = 90
         elif message == "👥 ظرفیت ۱۰":
@@ -1091,8 +1110,8 @@ def _route(message):
     if message.lower() in ("/doublevote", "رأی دوبرابر", "🗳 رأی دوبرابر"):
         if not player or player.get("role") != "سخنگوی بره":
             return "TEXT:این توانایی فقط برای سخنگوی بره است."
-        if room.get("phase") != "day":
-            return "TEXT:رأی دوبرابر فقط در مرحله روز فعال است."
+        if room.get("phase") != "vote":
+            return "TEXT:رأی دوبرابر فقط هنگام رأی‌گیری فعال است."
         if player.get("vote"):
             return "TEXT:ابتدا رأی بده؛ پس از ثبت رأی امکان فعال‌کردن رأی دوبرابر نیست."
         if "double_vote" in player.get("used", []):
@@ -1135,7 +1154,7 @@ def _route(message):
         target = room["players"][number - 1]
         if not target.get("alive") and action_type != "شکار:":
             return "TEXT:این بازیکن دیگر در بازی نیست."
-        if action_type == "رأی:" and room.get("phase") != "day":
+        if action_type == "رأی:" and room.get("phase") != "vote":
             return "TEXT:الان زمان رأی‌گیری نیست."
         if action_type == "قاضی:" and room.get("phase") != "judge":
             return "TEXT:مرحله قاضی تمام شده است."

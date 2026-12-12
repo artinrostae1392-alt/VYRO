@@ -773,7 +773,7 @@ def _day_resolve(room, state=None):
         return
     winner = _winner(room)
     if winner:
-        _finish(room, winner)
+        _finish(room, winner, state)
         return
     _begin_night(room)
 
@@ -797,7 +797,7 @@ def _apply_action(state, room, player, target):
         _send(room["group"], "🎯 شکارچی " + target.get("name", "بازیکن") + _elimination_role_text(room, target) + " را از بازی خارج کرد.")
         winner = _winner(room)
         if winner:
-            _finish(room, winner)
+            _finish(room, winner, state)
         elif next_phase == "day":
             _begin_day(room)
         else:
@@ -833,7 +833,7 @@ def _apply_action(state, room, player, target):
             return "TEXT:✅ تصمیم قاضی ثبت شد؛ انتخاب پایانی شکارچی در انتظار است."
         winner = _winner(room)
         if winner:
-            _finish(room, winner)
+            _finish(room, winner, state)
         else:
             _begin_night(room)
         _save(state)
@@ -905,7 +905,7 @@ def _apply_action(state, room, player, target):
         _send(room["group"], "🏹 شکارچی آخرین انتخابش را انجام داد؛ یک بازیکن دیگر حذف شد.")
         winner = _winner(room)
         if winner:
-            _finish(room, winner)
+            _finish(room, winner, state)
         result = "🎯 انتخاب شکارچی ثبت شد."
     else:
         return "TEXT:نقش تو در این مرحله انتخابی ندارد."
@@ -968,7 +968,7 @@ def _tick():
             changed = True
         elif room.get("status") == "playing" and now >= room.get("phase_until", now + 1):
             if room.get("phase") == "night":
-                _night_resolve(room)
+                _night_resolve(room, state)
             elif room.get("phase") == "day":
                 room["phase"] = "vote"
                 settings = room.get("settings", {})
@@ -978,7 +978,7 @@ def _tick():
                 _send(room["group"], "🗳 زمان گفت‌وگو به پایان رسید.\nرأی‌گیری روز " + str(room.get("round", 1)) + " آغاز شد؛ انتخاب خود را در پیوی ربات ثبت کنید.")
                 _push_phase_keyboards(room)
             elif room.get("phase") == "vote":
-                _day_resolve(room)
+                _day_resolve(room, state)
             elif room.get("phase") == "judge":
                 room.pop("judge_pending", None)
                 room.pop("judge_choices", None)
@@ -990,7 +990,7 @@ def _tick():
                 _send(room["group"], "⌛ زمان انتخاب شکارچی تمام شد؛ بازی ادامه پیدا می‌کند.")
                 winner = _winner(room)
                 if winner:
-                    _finish(room, winner)
+                    _finish(room, winner, state)
                 elif next_phase == "day":
                     _begin_day(room, now=now)
                 else:
@@ -1380,7 +1380,7 @@ def _route(message):
         room["pacifist_active"] = True
         _save(state)
         if all(bool(voter.get("vote")) for voter in _alive(room)):
-            _day_resolve(room)
+            _day_resolve(room, state)
             _save(state)
             return "TEXT:🕊 توانایی صلح‌جو فعال شد؛ نتیجه رأی‌گیری اعلام شد."
         return "TEXT:🕊 توانایی صلح‌جو فعال شد؛ در پایان رأی‌گیری کسی حذف نخواهد شد."
@@ -1397,7 +1397,7 @@ def _route(message):
         for active_player in _alive(room):
             active_player["action"] = "__PASS__"
         _save(state)
-        _night_resolve(room)
+        _night_resolve(room, state)
         _save(state)
         return "TEXT:🌙 شب آرام شد؛ توانایی‌های شبانه این دور بی‌اثر شدند."
 
@@ -1411,7 +1411,7 @@ def _route(message):
         player["vote"] = "__PASS__"
         _save(state)
         if all(bool(voter.get("vote")) for voter in _alive(room)):
-            _day_resolve(room)
+            _day_resolve(room, state)
             _save(state)
             return "TEXT:⏭ رأی ممتنع ثبت شد؛ همه بازیکنان تصمیم گرفته‌اند و نتیجه اعلام شد."
         return "TEXT:⏭ رأی ممتنع تو ثبت شد."
@@ -1426,7 +1426,7 @@ def _route(message):
         player["action"] = "__PASS__"
         _save(state)
         if _night_actions_complete(room):
-            _night_resolve(room)
+            _night_resolve(room, state)
             _save(state)
             return "TEXT:⏭ انتخابت رد شد؛ همه نقش‌های شب تصمیم گرفته‌اند و صبح شد."
         return "TEXT:⏭ این شب از توانایی‌ات استفاده نمی‌کنی."

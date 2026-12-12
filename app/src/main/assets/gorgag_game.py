@@ -378,6 +378,8 @@ def _role_keyboard(room, player):
         options = [p for p in alive if p["chat"] != player["chat"]]
         rows = [["رأی:" + _player_label(room, p)] for p in options]
         rows.append(["⏭ رأی نمی‌دهم"])
+        if role == "سخنگوی بره" and "double_vote" not in player.get("used", []):
+            rows.append(["🗳 رأی دوبرابر"])
         rows.extend(navigation)
         return _keyboard(
             "🗳 مرحله رأی‌گیری — روز " + str(room.get("round", 1)) + "\n"
@@ -1305,7 +1307,7 @@ def _route(message):
         player.setdefault("used", []).append("double_vote")
         player["double_vote_pending"] = True
         _save(state)
-        return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت؛ این اثر فقط برای یک رأی است."
+        return _role_keyboard(room, player)
     if message in ("⏭ رأی نمی‌دهم", "رأی ممتنع"):
         if room.get("status") != "playing" or room.get("phase") != "vote":
             return "TEXT:رأی ممتنع فقط هنگام رأی‌گیری ممکن است."

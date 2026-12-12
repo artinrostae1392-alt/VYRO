@@ -654,6 +654,9 @@ def _apply_action(state, room, player, target):
         room.pop("judge_pending", None)
         room.pop("judge_choices", None)
         _send(room["group"], "⚖️ قاضی رأی مساوی را شکست؛ " + target.get("name", "بازیکن") + _elimination_role_text(room, target) + " از بازی خارج شد.")
+        if room.get("hunter_pending") and _open_hunter_choice(room, "night"):
+            _save(state)
+            return "TEXT:✅ تصمیم قاضی ثبت شد؛ انتخاب پایانی شکارچی در انتظار است."
         winner = _winner(room)
         if winner:
             _finish(room, winner)

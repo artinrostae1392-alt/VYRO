@@ -241,7 +241,8 @@ def _create(group_id):
         "creator_id": creator_id, "creator_name": creator_name,
         "players": [], "status": "open", "join_until": time.time() + JOIN_SECONDS,
         "settings": {"mode": "normal", "join_seconds": JOIN_SECONDS,
-                     "phase_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS,
+                     "phase_seconds": PHASE_SECONDS, "day_seconds": PHASE_SECONDS,
+                     "night_seconds": PHASE_SECONDS, "max_players": MAX_PLAYERS,
                      "reveal_roles": True},
         "created": time.time(), "join_notice_60": False, "join_notice_30": False
     }
@@ -367,7 +368,7 @@ def _start(state, room, mode=None):
     settings["mode"] = mode
     roles = _role_deck(len(players), mode, settings.get("enabled_roles"))
     room.update({"status": "playing", "phase": "night",
-                 "phase_until": time.time() + int(settings.get("phase_seconds", PHASE_SECONDS)), "round": 1,
+                 "phase_until": time.time() + int(settings.get("night_seconds", settings.get("phase_seconds", PHASE_SECONDS))), "round": 1,
                  "night_target": "", "night_saved": "", "night_guarded": "",
                  "night_saved_targets": [], "night_guarded_targets": []})
     for player, role in zip(players, roles):
@@ -412,7 +413,8 @@ def _begin_night(room, now=None, increment=True):
     if increment:
         room["round"] = int(room.get("round", 1)) + 1
     room["phase"] = "night"
-    room["phase_until"] = now + int(room.get("settings", {}).get("phase_seconds", PHASE_SECONDS))
+    settings = room.get("settings", {})
+    room["phase_until"] = now + int(settings.get("night_seconds", settings.get("phase_seconds", PHASE_SECONDS)))
     room["night_target"] = ""
     room["night_saved"] = ""
     room["night_guarded"] = ""
@@ -427,7 +429,8 @@ def _begin_night(room, now=None, increment=True):
 def _begin_day(room, now=None):
     now = time.time() if now is None else now
     room["phase"] = "day"
-    room["phase_until"] = now + int(room.get("settings", {}).get("phase_seconds", PHASE_SECONDS))
+    settings = room.get("settings", {})
+    room["phase_until"] = now + int(settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS)))
     for p in room.get("players", []):
         p["vote"] = ""
         p["action"] = ""
@@ -819,12 +822,14 @@ def _config_keyboard(room):
         "⚙️ تنظیمات اتاق " + room.get("code", "") +
         "\nحالت: " + mode +
         "\nمهلت ثبت‌نام: " + str(settings.get("join_seconds", JOIN_SECONDS)) + " ثانیه" +
-        "\nمدت هر مرحله: " + str(settings.get("phase_seconds", PHASE_SECONDS)) + " ثانیه" +
+        "\nمدت روز: " + str(settings.get("day_seconds", settings.get("phase_seconds", PHASE_SECONDS))) + " ثانیه" +
+        "\nمدت شب: " + str(settings.get("night_seconds", settings.get("phase_seconds", PHASE_SECONDS))) + " ثانیه" +
         "\nظرفیت: " + str(settings.get("max_players", MAX_PLAYERS)) +
         "\nنمایش نقش بازیکن حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش"),
         [["🎲 حالت عادی", "🌪 حالت آشوب"],
          ["⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه"],
-         ["⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه"],
+         ["☀️ روز ۶۰ ثانیه", "☀️ روز ۹۰ ثانیه"],
+         ["🌙 شب ۶۰ ثانیه", "🌙 شب ۹۰ ثانیه"],
          ["👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"],
          ["🔎 نمایش نقش حذف‌شده: " + ("روشن" if settings.get("reveal_roles", True) else "خاموش")],
          ["🎭 تنظیم نقش‌ها"],
@@ -992,7 +997,8 @@ def _route(message):
         return _role_settings_keyboard(room)
     if message in ("🎲 حالت عادی", "🌪 حالت آشوب",
                    "⏳ ثبت‌نام ۹۰ ثانیه", "⏳ ثبت‌نام ۱۲۰ ثانیه",
-                   "⏱ مرحله ۶۰ ثانیه", "⏱ مرحله ۹۰ ثانیه",
+                   "☀️ روز ۶۰ ثانیه", "☀️ روز ۹۰ ثانیه",
+                   "🌙 شب ۶۰ ثانیه", "🌙 شب ۹۰ ثانیه",
                    "👥 ظرفیت ۱۰", "👥 ظرفیت ۱۵"):
         if not room or room.get("group") != chat_id or str(room.get("creator_id", "")) != sender_id:
             return "TEXT:فقط سازنده اتاق می‌تواند تنظیمات را تغییر دهد."
@@ -1007,8 +1013,10 @@ def _route(message):
         elif message == "⏳ ثبت‌نام ۱۲۰ ثانیه":
             settings["join_seconds"] = 120
             room["join_until"] = time.time() + 120
-        elif message == "⏱ مرحله ۶۰ ثانیه": settings["phase_seconds"] = 60
-        elif message == "⏱ مرحله ۹۰ ثانیه": settings["phase_seconds"] = 90
+        elif message == "☀️ روز ۶۰ ثانیه": settings["day_seconds"] = 60
+        elif message == "☀️ روز ۹۰ ثانیه": settings["day_seconds"] = 90
+        elif message == "🌙 شب ۶۰ ثانیه": settings["night_seconds"] = 60
+        elif message == "🌙 شب ۹۰ ثانیه": settings["night_seconds"] = 90
         elif message == "👥 ظرفیت ۱۰":
             if len(room.get("players", [])) > 10:
                 return "TEXT:تعداد بازیکنان از ۱۰ نفر بیشتر است؛ ظرفیت کم نمی‌شود."

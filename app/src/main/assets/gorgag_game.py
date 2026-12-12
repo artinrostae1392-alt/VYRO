@@ -879,8 +879,8 @@ def _role_settings_keyboard(room):
         rows.append(["نقش:" + role + (" ✅" if role in enabled else " 🚫")])
     rows.append(["↩️ بازگشت به تنظیمات"])
     return _keyboard(
-        "🎭 ترکیب نقش‌های اتاق\\n"
-        "برای فعال یا غیرفعال‌کردن هر نقش، دکمه آن را انتخاب کن.\\n"
+        "🎭 ترکیب نقش‌های اتاق\n"
+        "برای فعال یا غیرفعال‌کردن هر نقش، دکمه آن را انتخاب کن.\n"
         "نقش‌های پایه گورگ و بره ساده همیشه در بازی حضور دارند.",
         rows
     )
@@ -900,10 +900,10 @@ def _lobby_keyboard(room, message="🐺 اتاق بازی ساخته شد"):
         ])
     rows.append(["🏠 منوی اصلی"])
     return _keyboard(
-        message + "\\n"
-        "کد اتاق: " + str(room.get("code", "")) + "\\n"
+        message + "\n"
+        "کد اتاق: " + str(room.get("code", "")) + "\n"
         "بازیکنان ثبت‌نام‌شده: " + str(len(room.get("players", []))) + "/" +
-        str(settings.get("max_players", MAX_PLAYERS)) + "\\n"
+        str(settings.get("max_players", MAX_PLAYERS)) + "\n"
         "برای پیوستن، لینک دعوت یا کد اتاق را در گفت‌وگوی خصوصی ربات ارسال کن.",
         rows
     )
@@ -912,8 +912,8 @@ def _lobby_keyboard(room, message="🐺 اتاق بازی ساخته شد"):
 def _private_player_keyboard(room, message="✅ ثبت‌نامت انجام شد"):
     settings = room.get("settings", {})
     return _keyboard(
-        message + "\\n"
-        "کد اتاق: " + str(room.get("code", "")) + "\\n"
+        message + "\n"
+        "کد اتاق: " + str(room.get("code", "")) + "\n"
         "تعداد بازیکنان: " + str(len(room.get("players", []))) + "/" +
         str(settings.get("max_players", MAX_PLAYERS)),
         [
@@ -977,7 +977,7 @@ def _route(message):
         losses = int(record.get("losses", 0))
         rate = round((wins * 100.0 / games), 1) if games else 0
         return "TEXT:📊 آمار بازی‌های تو\nبازی‌ها: " + str(games) + "\nبرد: " + str(wins) + "\nباخت: " + str(losses) + "\nدرصد برد: " + str(rate) + "%"
-    if message.lower() in ("/achievements", "دستاوردهای من"):
+    if message.lower() in ("/achievements", "دستاوردهای من", "🏆 دستاوردها"):
         record = state.get("player_stats", {}).get(sender_id) or state.get("player_stats", {}).get(chat_id, {})
         games = int(record.get("games", 0))
         wins = int(record.get("wins", 0))
@@ -986,15 +986,15 @@ def _route(message):
         if games >= 10: achievements.append("🎖 ده بازی انجام‌شده")
         if wins >= 5: achievements.append("🏆 پنج پیروزی")
         return "TEXT:🎖 دستاوردها\n" + ("\n".join(achievements) if achievements else "هنوز دستاوردی باز نشده است.")
-    if message.lower() in ("/rules", "/قوانین", "قوانین بازی"):
+    if message.lower() in ("/rules", "/قوانین", "قوانین بازی", "📜 قوانین بازی"):
         return "TEXT:📜 قوانین گورگگ\n۱. نقش‌ها در پیوی ارسال می‌شوند؛ پیش از بازی پیوی ربات را باز کنید.\n۲. در شب فقط توانایی نقش خود را استفاده کنید.\n۳. در روز گفت‌وگو و رأی‌گیری کنید.\n۴. اطلاعات خصوصی نقش خود را فاش نکنید مگر توانایی نقش اجازه دهد.\n۵. بازی با پیروزی یکی از دو تیم پایان می‌یابد."
     if message.lower() in ("/modes", "حالت‌ها"):
         return "TEXT:🎲 حالت عادی: نقش‌ها با توزیع متعادل انتخاب می‌شوند.\n🌪 حالت آشوب: ترکیب نقش‌ها تصادفی است و تعداد گورگ‌ها محدود می‌ماند."
-    if message.lower() in ("/ping", "پینگ"):
+    if message.lower() in ("/ping", "پینگ", "🏓 بررسی اتصال"):
         return "TEXT:🏓 اتصال ربات برقرار است؛ گورگگ آماده دریافت فرمان است."
     if message.lower() in ("/version", "نسخه"):
         return "TEXT:🐺 گورگگ برای روبیکا — نسخه بازسازی‌شده VYRO"
-    if message.lower() in ("/startgame", "شروع بازی", "▶️ شروع بازی",
+    if message.lower() in ("/startgame", "شروع بازی", "▶️ شروع بازی", "▶️ آغاز بازی",
                             "/forcestart", "شروع اجباری"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این گزینه فقط در گروهی قابل استفاده است که اتاق در آن ساخته شده."
@@ -1006,7 +1006,7 @@ def _route(message):
             return "TEXT:برای آغاز بازی هنوز بازیکن کافی نیست؛ حداقل ۵ نفر باید ثبت‌نام کرده باشند."
         _start(state, room, room.get("settings", {}).get("mode", "normal"))
         _save(state)
-        return "TEXT:🐺 بازی آغاز شد! نقش‌ها به‌صورت خصوصی برای بازیکنان ارسال شده‌اند.\\nبرای دیدن اقدام در دسترس نقش خودت، دکمه «🎯 انتخاب» را در پیوی ربات بزن."
+        return "TEXT:🐺 بازی آغاز شد! نقش‌ها به‌صورت خصوصی برای بازیکنان ارسال شده‌اند.\nبرای دیدن اقدام در دسترس نقش خودت، دکمه «🎯 انتخاب» را در پیوی ربات بزن."
     if message.lower() in ("/startchaos", "شروع آشوب", "🌪 شروع حالت آشوب"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه سازنده اتاق بفرست."
@@ -1021,7 +1021,7 @@ def _route(message):
             _save(state)
             return "TEXT:🌪 حالت آشوب انتخاب شد و بازی آغاز شد؛ نقش‌ها به‌صورت تصادفی توزیع شدند."
         return "TEXT:🌪 حالت آشوب فعال شد؛ بازی با رسیدن به حداقل ۵ نفر یا پایان زمان ثبت‌نام شروع می‌شود."
-    if message.lower().startswith("/extend") or message.lower().startswith("تمدید ") or message == "⏳ تمدید ۶۰ ثانیه":
+    if message.lower().startswith("/extend") or message.lower().startswith("تمدید ") or message in ("⏳ تمدید ۶۰ ثانیه", "⏳ تمدید مهلت"):
         if not room or room.get("group") != chat_id:
             return "TEXT:این دستور را فقط در گروه اتاق بفرست."
         if str(room.get("creator_id", "")) != sender_id:
@@ -1030,7 +1030,7 @@ def _route(message):
             return "TEXT:فقط زمان ثبت‌نام قابل تمدید است."
         parts = message.replace("تمدید", "/extend", 1).split()
         try:
-            seconds = 60 if message == "⏳ تمدید ۶۰ ثانیه" else int(parts[1]) if len(parts) > 1 else 60
+            seconds = 60 if message in ("⏳ تمدید ۶۰ ثانیه", "⏳ تمدید مهلت") else int(parts[1]) if len(parts) > 1 else 60
         except Exception:
             seconds = 0
         if seconds < 15 or seconds > 300:
@@ -1142,11 +1142,11 @@ def _route(message):
             except Exception:
                 pass
         return "TEXT:بازی پایان یافت."
-    if message.lower() in ("/cancelroom", "لغو اتاق", "⛔ لغو اتاق"):
+    if message.lower() in ("/cancelroom", "لغو اتاق", "⛔ لغو اتاق", "⛔ بستن اتاق"):
         if not room:
             return "TEXT:اتاق فعالی پیدا نشد."
         return "TEXT:" + _cancel_room(state, room, _env("SENDER_ID"), chat_id)
-    if message.lower() in ("/leave", "/flee", "flee", "خروج از اتاق", "🚪 خروج از اتاق"):
+    if message.lower() in ("/leave", "/flee", "flee", "خروج از اتاق", "🚪 خروج از اتاق", "🚪 ترک اتاق"):
         if not room:
             return "TEXT:اتاق فعالی برای خروج پیدا نشد."
         participant = next((p for p in room.get("players", [])
@@ -1155,7 +1155,7 @@ def _route(message):
         if not participant:
             return "TEXT:تو عضو این اتاق نیستی."
         return "TEXT:" + _leave_room(state, room, participant["chat"])
-    if message.lower() in ("/players", "بازیکنان", "👥 بازیکنان"):
+    if message.lower() in ("/players", "بازیکنان", "👥 بازیکنان", "👥 فهرست بازیکنان"):
         if not room:
             return "TEXT:در بازی فعالی عضو نیستی."
         lines = ["👥 بازیکنان اتاق " + room["code"] + ":"]
@@ -1170,7 +1170,7 @@ def _route(message):
             return "TEXT:کد اتاق را همین‌جا بفرست؛ نمونه: GG-1234"
         return "SILENT:"
     player = next((p for p in room["players"] if str(p["chat"]) == chat_id), None)
-    if message in ("/status", "📊 وضعیت بازی", "⏳ زمان باقی‌مانده"):
+    if message in ("/status", "📊 وضعیت بازی", "📊 وضعیت اتاق", "⏳ زمان باقی‌مانده"):
         if room.get("status") == "open":
             phase_text = "ثبت‌نام"
         else:

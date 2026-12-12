@@ -336,8 +336,12 @@ def _role_keyboard(room, player):
     if room.get("phase") == "day":
         return "TEXT:☀️ زمان گفت‌وگو است؛ رأی‌گیری هنوز شروع نشده."
     if room.get("phase") == "vote":
+        if player.get("vote"):
+            return "TEXT:✅ رأی تو ثبت شده است؛ منتظر پایان رأی‌گیری بمان."
         options = [p for p in alive if p["chat"] != player["chat"]]
-        return _keyboard("🗳 زمان رأی‌گیری است؛ یک بازیکن را انتخاب کن:", [["رأی:" + _player_label(room, p)] for p in options])
+        rows = [["رأی:" + _player_label(room, p)] for p in options]
+        rows.append(["⏭ رأی نمی‌دهم"])
+        return _keyboard("🗳 زمان رأی‌گیری است؛ یک بازیکن را انتخاب کن یا رأی ممتنع بده:", rows)
     if room.get("phase") == "night":
         role = player.get("role")
         if role in WOLF_ROLES:
@@ -1120,6 +1124,21 @@ def _route(message):
         player["double_vote_pending"] = True
         _save(state)
         return "TEXT:🗳 رأی بعدی تو دو امتیاز خواهد داشت؛ این اثر فقط برای یک رأی است."
+    if message in ("⏭ رأی نمی‌دهم", "رأی ممتنع"):
+        if room.get("status") != "playing" or room.get("phase") != "vote":
+            return "TEXT:رأی ممتنع فقط هنگام رأی‌گیری ممکن است."
+        if not player.get("alive"):
+            return "TEXT:بازیکن حذف‌شده نمی‌تواند رأی بدهد."
+        if player.get("vote"):
+            return "TEXT:رأی تو قبلاً ثبت شده است."
+        player["vote"] = "__PASS__"
+        _save(state)
+        if all(bool(voter.get("vote")) for voter in _alive(room)):
+            _day_resolve(room)
+            _save(state)
+            return "TEXT:⏭ رأی ممتنع ثبت شد؛ همه بازیکنان تصمیم گرفته‌اند و نتیجه اعلام شد."
+        return "TEXT:⏭ رأی ممتنع تو ثبت شد."
+
     if message in ("⏭ رد کردن این شب", "رد کردن این شب"):
         if not player or room.get("status") != "playing" or room.get("phase") != "night":
             return "TEXT:رد کردن فقط در مرحله شب و برای بازیکن زنده ممکن است."

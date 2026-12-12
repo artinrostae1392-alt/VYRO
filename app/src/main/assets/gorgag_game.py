@@ -919,7 +919,7 @@ def _apply_action(state, room, player, target):
         player["used"].append("rescue")
         player["action"] = target_id
         result = "✨ توانایی نجات ثبت شد."
-    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
+    elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه", "احمق بره"):
         if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
             return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
         if role == "پژوهشگر بره" and "research" in player.get("used", []):

@@ -32,18 +32,27 @@ ROLE_INFO = {
     "پژوهشگر بره": "تیم بره‌ها؛ یک بار در بازی نقش دقیق یک بازیکن را بررسی کن.",
     "سخنگوی بره": "تیم بره‌ها؛ یک بار در بازی پیش از ثبت رأی، توانایی رأی دوبرابر را فعال کن.",
     "هم‌پیمان بره": "تیم بره‌ها؛ اگر دو هم‌پیمان در ترکیب باشند، در آغاز بازی یکدیگر را می‌شناسید و از خروج هم‌پیمانت باخبر می‌شوی.",
+    "چشم‌بان بره": "تیم بره‌ها؛ در آغاز بازی، پیشگوی بره را می‌شناسی.",
+    "غیب‌گوی بره": "تیم بره‌ها؛ هر صبح یک نقش را که در ترکیب فعلی بازی نیست، به‌صورت خصوصی می‌بینی.",
+    "پیشگوی وارونه": "تیم بره‌ها؛ هر شب یک بازیکن را بررسی کن و نقشی را می‌بینی که نقش واقعی او نیست.",
+    "صلح‌جوی بره": "تیم بره‌ها؛ یک بار در بازی هنگام رأی‌گیری می‌توانی از حذف روز جلوگیری کنی.",
+    "خواب‌بان بره": "تیم بره‌ها؛ یک بار در بازی می‌توانی شب را آرام کنی تا توانایی‌های شبانه آن شب اثری نداشته باشند.",
+    "گرگ‌نمای بره": "تیم بره‌ها؛ عضو واقعی تیم بره‌ها هستی، اما بررسی‌های تیمی تو را گورگ تشخیص می‌دهند.",
     "کدخدا بره": "تیم بره‌ها؛ یک بار از حذف‌شدن با رأی روز نجات پیدا می‌کنی.",
     "شاهزاده بره": "تیم بره‌ها؛ اولین بار که با رأی روز انتخاب شوی، از حذف نجات پیدا می‌کنی.",
     "بره ساده": "تیم بره‌ها؛ توانایی ویژه‌ای نداری. با گفت‌وگو، تحلیل رفتارها و رأی‌دادن به تیمت کمک کن.",
     "بره نگهبان": "تیم بره‌ها؛ یک بار می‌توانی از حمله شب جان سالم به در ببری."
 }
 WOLF_ROLES = {"گورگ", "گورگ‌سالار", "گرگ‌نما"}
+WOLF_APPEAR_ROLES = {"گرگ‌نمای بره"}
 ROLE_ORDER = [
     "گورگ", "گورگ‌سالار", "گرگ‌نما", "دکتر بره", "کارآگاه بره",
     "پیشگو بره", "نگهبان بره", "شکارچی بره", "شهردار بره",
     "قاضی بره", "نجاتگر بره", "جاسوس بره", "پیشگوی تازه‌کار",
     "کدخدا بره", "شاهزاده بره", "بره ساده", "بره نگهبان",
-    "ردیاب بره", "پژوهشگر بره", "سخنگوی بره", "هم‌پیمان بره"
+    "ردیاب بره", "پژوهشگر بره", "سخنگوی بره", "هم‌پیمان بره",
+    "چشم‌بان بره", "غیب‌گوی بره", "پیشگوی وارونه",
+    "صلح‌جوی بره", "خواب‌بان بره", "گرگ‌نمای بره"
 ]
 
 def handle_message(text):
@@ -380,6 +389,8 @@ def _role_keyboard(room, player):
         rows.append(["⏭ رأی نمی‌دهم"])
         if role == "سخنگوی بره" and "double_vote" not in player.get("used", []):
             rows.append(["🗳 رأی دوبرابر"])
+        if role == "صلح‌جوی بره" and "pacifist" not in player.get("used", []):
+            rows.append(["🕊 جلوگیری از حذف امروز"])
         rows.extend(navigation)
         return _keyboard(
             "🗳 مرحله رأی‌گیری — روز " + str(room.get("round", 1)) + "\n"
@@ -401,7 +412,7 @@ def _role_keyboard(room, player):
                 "نگهبان بره": "🛡 یک بازیکن را برای محافظت انتخاب کن؛ نمی‌توانی دو شب پیاپی از یک نفر محافظت کنی.",
                 "نجاتگر بره": "✨ یک بازیکن را برای نجات انتخاب کن. این توانایی فقط یک بار در بازی قابل استفاده است."
             }.get(role, "یک بازیکن را انتخاب کن.")
-        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره"):
+        elif role in ("کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "ردیاب بره", "پژوهشگر بره", "پیشگوی وارونه"):
             if role == "پیشگوی تازه‌کار" and "apprentice_check" in player.get("used", []):
                 return _keyboard("🔎 توانایی یک‌باره پیشگوی تازه‌کار را قبلاً استفاده کرده‌ای.", navigation)
             if role == "پژوهشگر بره" and "research" in player.get("used", []):
@@ -414,8 +425,14 @@ def _role_keyboard(room, player):
                 "جاسوس بره": "🕶 یک بازیکن را بررسی کن تا بفهمی نشانه‌ای از تیم گورگ دارد یا نه.",
                 "پیشگوی تازه‌کار": "🔎 یک بار در بازی می‌توانی تیم یک بازیکن را بررسی کنی.",
                 "ردیاب بره": "🐾 یک بازیکن را بررسی کن تا بفهمی نقش او توانایی شبانه دارد یا نه.",
-                "پژوهشگر بره": "📚 یک بار در بازی می‌توانی نقش دقیق یک بازیکن را بررسی کنی."
+                "پژوهشگر بره": "📚 یک بار در بازی می‌توانی نقش دقیق یک بازیکن را بررسی کنی.",
+                "پیشگوی وارونه": "🪞 یک بازیکن را بررسی کن؛ نتیجه، نقشی را نشان می‌دهد که او نیست."
             }.get(role, "یک بازیکن را بررسی کن.")
+        elif role == "خواب‌بان بره" and "sleep" not in player.get("used", []):
+            return _keyboard(
+                "🌙 توانایی یک‌باره خواب‌بان آماده است. با انتخاب آن، همه توانایی‌های شبانه این دور بی‌اثر می‌شوند.",
+                [["🌙 آرام‌کردن شب"]] + navigation
+            )
         else:
             return _keyboard(
                 "🌙 شب " + str(room.get("round", 1)) + "\n"
@@ -621,6 +638,8 @@ def _night_action_required(player):
         return "apprentice_check" not in used
     if role == "پژوهشگر بره":
         return "research" not in used
+    if role == "پیشگوی وارونه":
+        return True
     return False
 
 def _night_actions_complete(room):
@@ -651,8 +670,11 @@ def _night_resolve(room):
     protected = {str(x) for x in list(saved_targets) + list(guarded_targets) + [saved, guarded]
                  if x and x != "__PASS__"}
     target = next((p for p in alive if str(p["chat"]) == str(target_id)), None)
+    night_silenced = bool(room.pop("night_silenced", False))
     message = "🌅 صبح شد."
-    if target and target_id not in protected:
+    if night_silenced:
+        message += "\n🌙 خواب‌بان شب را آرام کرد؛ هیچ توانایی شبانه‌ای اثر نکرد."
+    elif target and target_id not in protected:
         if target.get("role") == "بره نگهبان" and "shield" not in target.get("used", []):
             target["used"].append("shield")
             message += "\n🛡 یک بازیکن با توانایی ویژه از حمله جان سالم به در برد."
@@ -688,7 +710,10 @@ def _day_resolve(room):
         if voter.get("role") == "سخنگوی بره":
             voter["double_vote_pending"] = False
     message = "🗳 رأی‌گیری تمام شد."
-    if counts:
+    pacifist_stopped = bool(room.pop("pacifist_active", False))
+    if pacifist_stopped:
+        message += "\n🕊 صلح‌جو از حذف‌شدن بازیکن در این رأی‌گیری جلوگیری کرد."
+    elif counts:
         tally_lines = ["📊 شمارش نهایی رأی‌ها:"]
         for target_id, total in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
             target_player = next((p for p in alive if str(p["chat"]) == str(target_id)), None)
@@ -833,13 +858,16 @@ def _apply_action(state, room, player, target):
             return "TEXT:توانایی بررسی یک‌باره‌ات قبلاً استفاده شده است."
         if role == "پژوهشگر بره" and "research" in player.get("used", []):
             return "TEXT:بررسی یک‌باره پژوهشگر قبلاً استفاده شده است."
-        is_wolf = target.get("role") in WOLF_ROLES
+        is_wolf = target.get("role") in WOLF_ROLES or target.get("role") in WOLF_APPEAR_ROLES
         if role == "ردیاب بره":
             active_roles = WOLF_ROLES | {"دکتر بره", "نگهبان بره", "نجاتگر بره", "کارآگاه بره", "پیشگو بره", "جاسوس بره", "پیشگوی تازه‌کار", "پژوهشگر بره", "ردیاب بره"}
             info = "بله؛ نقش او توانایی شبانه دارد." if target.get("role") in active_roles else "خیر؛ نقش او توانایی شبانه ندارد."
         elif role == "پژوهشگر بره":
             info = "نقش دقیق او: " + target.get("role", "نامشخص")
             player.setdefault("used", []).append("research")
+        elif role == "پیشگوی وارونه":
+            alternatives = [candidate for candidate in ROLE_ORDER if candidate != target.get("role")]
+            info = "نقشی که او نیست: " + random.choice(alternatives)
         elif role == "کارآگاه بره":
             info = "عضو تیم گورگ است." if is_wolf else "عضو تیم بره‌هاست."
         elif role == "پیشگو بره":
@@ -1323,6 +1351,38 @@ def _route(message):
         player["double_vote_pending"] = True
         _save(state)
         return _role_keyboard(room, player)
+    if message == "🕊 جلوگیری از حذف امروز":
+        if room.get("status") != "playing" or room.get("phase") != "vote":
+            return "TEXT:توانایی صلح‌جو فقط هنگام رأی‌گیری فعال است."
+        if not player.get("alive") or player.get("role") != "صلح‌جوی بره":
+            return "TEXT:این توانایی فقط برای صلح‌جوی بره است."
+        if "pacifist" in player.get("used", []):
+            return "TEXT:توانایی صلح‌جو قبلاً استفاده شده است."
+        player.setdefault("used", []).append("pacifist")
+        room["pacifist_active"] = True
+        _save(state)
+        if all(bool(voter.get("vote")) for voter in _alive(room)):
+            _day_resolve(room)
+            _save(state)
+            return "TEXT:🕊 توانایی صلح‌جو فعال شد؛ نتیجه رأی‌گیری اعلام شد."
+        return "TEXT:🕊 توانایی صلح‌جو فعال شد؛ در پایان رأی‌گیری کسی حذف نخواهد شد."
+
+    if message == "🌙 آرام‌کردن شب":
+        if room.get("status") != "playing" or room.get("phase") != "night":
+            return "TEXT:این توانایی فقط در مرحله شب فعال است."
+        if not player.get("alive") or player.get("role") != "خواب‌بان بره":
+            return "TEXT:این توانایی فقط برای خواب‌بان بره است."
+        if "sleep" in player.get("used", []):
+            return "TEXT:توانایی خواب‌بان قبلاً استفاده شده است."
+        player.setdefault("used", []).append("sleep")
+        room["night_silenced"] = True
+        for active_player in _alive(room):
+            active_player["action"] = "__PASS__"
+        _save(state)
+        _night_resolve(room)
+        _save(state)
+        return "TEXT:🌙 شب آرام شد؛ توانایی‌های شبانه این دور بی‌اثر شدند."
+
     if message in ("⏭ رأی نمی‌دهم", "رأی ممتنع"):
         if room.get("status") != "playing" or room.get("phase") != "vote":
             return "TEXT:رأی ممتنع فقط هنگام رأی‌گیری ممکن است."
